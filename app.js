@@ -3604,11 +3604,12 @@ document.getElementById('btn-verifica-csv').addEventListener('click', () => {
 // filtri in alto, come la Scheda classe.
 function newVVState() {
   return {
-    esercizi: [], percentuali: {}, griglia: {}, date: {},
+    esercizi: [], percentuali: {}, errati: {}, griglia: {}, date: {},
     pratico: { modo: 'individuale', voti: {}, commenti: {}, gruppi: [] },
   };
   // esercizi: [{id, max}]
   // percentuali: { [studentId]: { [esercizioId]: percentuale 0-100 } }
+  // errati: { 'studentId|esercizioId': testo }  (punteggi da correggere, es. "4/")
   // griglia: { [studentId]: { a, b, c } }  (0-4, 0-4, 0-2)
   // date: { [studentId]: 'YYYY-MM-DD' }  (data di svolgimento individuale)
   // pratico: tipo "Pratico" salta esercizi/griglia — voto diretto per alunno
@@ -3682,9 +3683,37 @@ function vvGrigliaFromPct(sid, eid) {
 }
 // A/B/C → percentuale (A+B+C è già su 10); griglia vuota → percentuale vuota
 function vvPctFromGriglia(sid, eid) {
+  delete vvState.errati[`${sid}|${eid}`];
   const somma = vvSommaGrigliaEs({ id: sid }, eid);
   if (somma == null) { if (vvState.percentuali[sid]) delete vvState.percentuali[sid][eid]; return; }
   (vvState.percentuali[sid] ||= {})[eid] = String(Math.round(somma * 10 * 10) / 10);
+}
+// Quello che si scrive in un punteggio: una percentuale (80, 72,5) oppure una
+// divisione, 4/5 → 80, arrotondata al multiplo di 5 più vicino (a metà si sale).
+// Mai oltre 100. '' se è vuoto, null se non è valido (4/, 4/0). Si moltiplica
+// prima di dividere, e 1e-9 evita che un 57,5 diventi 57,4999…
+function vvLeggiPunteggio(testo) {
+  const t = testo.replace(/\s/g, '');
+  if (!t) return '';
+  const parti = t.split('/');
+  const [a, b] = parti.map(x => /^(\d+[.,]?\d*|[.,]\d+)$/.test(x) ? parseFloat(x.replace(',', '.')) : NaN);
+  const v = parti.length === 1 ? a : parti.length === 2 && b > 0 ? Math.round(a * 20 / b + 1e-9) * 5 : NaN;
+  return Number.isFinite(v) ? String(Math.min(100, v)) : null;
+}
+// Un punteggio non valido conterebbe 0: prima di usare i punteggi va corretto.
+// Avvisa, porta sul campo e torna true.
+function vvPunteggioErrato() {
+  for (const s of vvStudentiCorrenti()?.stu || []) {
+    const i = vvState.esercizi.findIndex(e => vvState.errati[`${s.id}|${e.id}`] != null);
+    if (i < 0) continue;
+    const eid = vvState.esercizi[i].id, testo = vvState.errati[`${s.id}|${eid}`];
+    vvView = 'pct';
+    renderVVGrid();
+    uiAlert(`Il punteggio di ${s.cognome} ${s.nome} nell'esercizio ${i + 1} non è valido: "${testo}". Scrivi una percentuale, come 80, o una divisione, come 4/5.`)
+      .then(() => document.querySelector(`.vv-pct[data-sid="${s.id}"][data-eid="${eid}"]`)?.focus());
+    return true;
+  }
+  return false;
 }
 function vvVotoFinale(s) { return vvHasGriglia(s) ? vvVotoGriglia(s) : vvVotoPercentuali(s); }
 
@@ -3947,7 +3976,10 @@ function renderVVPunteggiTable(stu) {
         return `<tr data-sid="${s.id}">
           <td>${vvAlunnoCell(s, true)}</td>
           <td><input class="vf-input vv-data-stu" data-sid="${s.id}" type="date" value="${vvDataOf(s)}"/></td>
-          ${vvState.esercizi.map(e => `<td><input class="vf-input vv-pct" data-sid="${s.id}" data-eid="${e.id}" type="number" min="0" max="100" step="1" value="${pcts[e.id] ?? ''}"/></td>`).join('')}
+          ${vvState.esercizi.map((e, i) => {
+            const errato = vvState.errati[`${s.id}|${e.id}`];
+            return `<td><input class="vf-input vv-pct" data-sid="${s.id}" data-eid="${e.id}" type="text" autocomplete="off" value="${escHtml(errato ?? String(pcts[e.id] ?? '').replace('.', ','))}" ${errato != null ? 'aria-invalid="true"' : ''} aria-label="${escHtml(`${s.cognome} ${s.nome}, esercizio ${i + 1}, percentuale`)}" title="Percentuale o divisione: 4/5 diventa 80"/></td>`;
+          }).join('')}
           ${vvVotiCellsHtml(s.id)}
         </tr>`;
       }).join('')}
@@ -3957,14 +3989,37 @@ function renderVVPunteggiTable(stu) {
   document.querySelectorAll('.vv-data-stu').forEach(inp => inp.addEventListener('input', () => {
     vvState.date[inp.dataset.sid] = inp.value;
   }));
-  document.querySelectorAll('.vv-pct').forEach(inp => inp.addEventListener('input', () => {
-    let v = parseFloat(inp.value);
-    if (Number.isFinite(v) && v > 100) { v = 100; inp.value = '100'; }
-    const { sid, eid } = inp.dataset;
-    (vvState.percentuali[sid] ||= {})[eid] = inp.value;
-    vvGrigliaFromPct(sid, eid); // le due tabelle restano allineate
-    vvRefreshVotiCells(inp.closest('tr'), sid);
-  }));
+  // Il campo è di testo perché uno numerico non accetta "/". Il voto si aggiorna
+  // mentre si scrive; la divisione diventa percentuale solo uscendo dal campo o
+  // con Invio, altrimenti 4/10 si convertirebbe già a 4/1.
+  document.querySelectorAll('.vv-pct').forEach(inp => {
+    const { sid, eid } = inp.dataset, chiave = `${sid}|${eid}`;
+    const concludi = () => {
+      const v = vvLeggiPunteggio(inp.value);
+      if (v == null) inp.setAttribute('aria-invalid', 'true');
+      else inp.value = v.replace('.', ',');
+    };
+    inp.addEventListener('beforeinput', e => { if (e.data && /[^\d.,/\s]/.test(e.data)) e.preventDefault(); });
+    inp.addEventListener('input', () => {
+      const v = vvLeggiPunteggio(inp.value);
+      if (v === '100' && !inp.value.includes('/')) inp.value = v;
+      (vvState.percentuali[sid] ||= {})[eid] = v ?? '';
+      if (v == null) vvState.errati[chiave] = inp.value;
+      else { delete vvState.errati[chiave]; inp.removeAttribute('aria-invalid'); }
+      vvGrigliaFromPct(sid, eid); // le due tabelle restano allineate
+      vvRefreshVotiCells(inp.closest('tr'), sid);
+    });
+    inp.addEventListener('blur', concludi);
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { concludi(); return; }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      const v = vvLeggiPunteggio(inp.value);
+      if (v == null) return;
+      e.preventDefault();
+      inp.value = String(Math.min(100, Math.max(0, (parseFloat(v) || 0) + (e.key === 'ArrowUp' ? 1 : -1)))).replace('.', ',');
+      inp.dispatchEvent(new Event('input'));
+    });
+  });
 }
 
 // Una per esercizio: A/4, B/4, C/2, e la loro somma (già su 10) subito sotto
@@ -4038,7 +4093,7 @@ function vvCsvFilename(base, classe) {
 // struttura della tabella a video), oltre ad Alunno/Data/Voto
 document.getElementById('btn-vv-punteggi-csv').addEventListener('click', () => {
   const ctx = vvStudentiCorrenti();
-  if (!ctx || !ctx.stu.length || !vvState.esercizi.length) return;
+  if (!ctx || !ctx.stu.length || !vvState.esercizi.length || vvPunteggioErrato()) return;
   const esHeaders = vvState.esercizi.map((_, i) => `Es. ${i + 1} %`);
   const righe = [['Alunno', 'Data', ...esHeaders, 'Voto %', 'Voto griglia'].join(';')];
   ctx.stu.forEach(s => {
@@ -4080,6 +4135,7 @@ document.getElementById('vv-converti').addEventListener('click', () => {
   const ctx = vvStudentiCorrenti();
   if (!ctx) return;
   const daPct = vvView === 'pct';
+  if (daPct && vvPunteggioErrato()) return;
   let n = 0;
   ctx.stu.forEach(s => vvState.esercizi.forEach(e => {
     const src = daPct ? vvState.percentuali[s.id]?.[e.id] : vvSommaGrigliaEs(s, e.id);
@@ -4135,6 +4191,7 @@ async function saveVerifica() {
     }
     if (!changed.length) { uiAlert('Inserisci almeno un voto.'); return; }
   } else {
+    if (vvPunteggioErrato()) return;
     if (!vvSommaMax()) { uiAlert('Imposta un punteggio massimo maggiore di zero per almeno un esercizio.'); return; }
     stu.forEach(s => {
       const voto = vvVotoFinale(s);

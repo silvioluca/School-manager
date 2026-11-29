@@ -854,8 +854,10 @@ td.is-focus { padding: 0 12px !important; border-inline: 1px solid var(--ink); t
 .vv-es-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; background: var(--dots) 0 100% / 100% 1px no-repeat; }
 .vv-es-label { flex: 1 1 auto; }
 .vv-es-row input[data-f="max"] { flex: 0 0 96px; text-align: center; }
-/* Un campo da riempire si vede anche vuoto */
-.vv-pct, .vv-g, .vv-data-stu { border-color: currentColor; }
+/* Un punteggio da riempire si vede anche vuoto. La data è già scritta: il suo
+   bordo compare solo al passaggio o quando la si modifica */
+.vv-pct, .vv-g { border-color: currentColor; }
+.vv-pct[aria-invalid="true"] { border: 2px dashed; }
 .vv-pct, .vv-g { max-width: 72px; padding: 4px; text-align: center; }
 /* La larghezza minima della tabella è in renderVVPunteggiTable e
    renderVVGrigliaTable: se la finestra è più stretta si scorre di lato, e il
