@@ -4,39 +4,206 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Scuola Manager</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"/>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet"/>
+  <link rel="preload" href="assets/fonts/m-plus-1-code-latin.woff2" as="font" type="font/woff2" crossorigin/>
+  <script>
+    // Prima del primo disegno: tema e barra come li hai lasciati, senza scatti
+    try {
+      document.documentElement.setAttribute('data-theme', localStorage.getItem('sm-theme') === 'dark' ? 'dark' : 'light');
+      if (localStorage.getItem('sm-nav-mini') === '1') document.documentElement.classList.add('nav-mini');
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="style.css"/>
 </head>
 <body>
 
-<!-- ── Header ─────────────────────────────────────────────────── -->
-<header>
-  <button class="hamburger" id="hamburger" aria-label="Toggle menu">
+<!-- ── Barra in alto (solo telefono e tablet): menu, nome, nuovo evento ── -->
+<header class="topbar">
+  <button class="hamburger" id="hamburger" type="button" aria-label="Apri il menu" aria-controls="sidebar" aria-expanded="false">
     <span></span><span></span><span></span>
   </button>
-  <div class="header-logo">Scuola<span>Manager</span></div>
-  <div class="header-right">
-    <span class="header-badge" id="stu-count">– alunni</span>
-    <button class="btn-icon" id="btn-add-student" title="Aggiungi un alunno" aria-label="Aggiungi un alunno">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-      </svg>
+  <div class="topbar-brand">Scuola Manager</div>
+  <button class="btn-icon btn-icon-primary" id="btn-new-event-m" type="button" title="Nuovo evento" aria-label="Nuovo evento"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+</header>
+
+<!-- Vai a: pagine, classi e alunni da un solo campo -->
+<div class="modal-overlay goto-overlay hidden" id="goto-overlay">
+  <div class="modal-box goto-box" role="dialog" aria-modal="true" aria-labelledby="goto-title">
+    <h2 class="modal-title" id="goto-title">Vai a</h2>
+    <input class="vf-input goto-input" id="goto-input" type="text" role="combobox" aria-expanded="true" aria-controls="goto-list" aria-autocomplete="list" aria-labelledby="goto-title" autocomplete="off" spellcheck="false" placeholder="Pagina, classe o alunno"/>
+    <ul class="goto-list" id="goto-list" role="listbox" aria-labelledby="goto-title"></ul>
+  </div>
+</div>
+
+<!-- Backdrop sidebar (telefono e tablet) -->
+<div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+<!-- ── Layout ─────────────────────────────────────────────────── -->
+<div class="layout">
+
+  <!-- Barra laterale: fissa su desktop, a scomparsa su telefono e tablet.
+       Su desktop la freccia accanto al nome lo chiude e lo riapre; ogni gruppo
+       si può chiudere. Lo stato resta salvato nel browser. -->
+  <nav class="sidebar" id="sidebar" aria-label="Sezioni">
+    <div class="sb-brand">
+      <div class="sb-brand-row">
+        <div class="sb-name">Scuola Manager</div>
+        <button class="sb-arrow" id="sb-toggle" type="button" aria-controls="sb-menu" aria-expanded="true" aria-label="Chiudi il menu">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 5 8 12 15 19"/></svg>
+        </button>
+        <img class="user-avatar hidden" id="user-avatar" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"/>
+      </div>
+      <div class="sb-meta"><span id="sb-anno"></span><span class="sb-meta-sep" aria-hidden="true">·</span><span id="stu-count">– alunni</span></div>
+    </div>
+
+    <button class="subject-btn sb-goto" id="btn-goto" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16" y2="16"/></svg>
+      <span class="sb-label-text">Vai a…</span><kbd class="kbd">Ctrl K</kbd>
     </button>
-    <button class="btn-icon" id="theme-toggle" title="Cambia tema" aria-label="Tema">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+
+    <div class="sb-scroll subject-toggle" id="sb-menu">
+      <button class="subject-btn" data-view="dashboard" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+        <span class="sb-label-text">Oggi</span><span class="sb-count" data-count="dashboard"></span>
+      </button>
+
+      <div class="sb-group" data-group="didattica" role="group" aria-labelledby="sbg-didattica">
+        <button class="sb-group-label" id="sbg-didattica" type="button" aria-expanded="true" aria-controls="sbi-didattica"><span>Didattica</span><svg class="chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="sb-items" id="sbi-didattica">
+      <button class="subject-btn" data-view="lezioni" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span class="sb-label-text">Lezioni</span><span class="sb-count" data-count="lezioni"></span>
+      </button>
+      <button class="subject-btn" data-view="compiti" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 14l2 2 4-4"/></svg>
+        <span class="sb-label-text">Compiti</span><span class="sb-count" data-count="compiti"></span>
+      </button>
+      <button class="subject-btn" data-view="orario" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span class="sb-label-text">Orario</span><span class="sb-count" data-count="orario"></span>
+      </button>
+      <button class="subject-btn" data-view="calendario" data-also="vacanze" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span class="sb-label-text">Calendario</span><span class="sb-count" data-count="calendario"></span>
+      </button>
+        </div>
+      </div>
+
+      <div class="sb-group" data-group="valutazione" role="group" aria-labelledby="sbg-valutazione">
+        <button class="sb-group-label" id="sbg-valutazione" type="button" aria-expanded="true" aria-controls="sbi-valutazione"><span>Valutazione</span><svg class="chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="sb-items" id="sbi-valutazione">
+      <button class="subject-btn" data-view="voti" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+        <span class="sb-label-text">Voti</span><span class="sb-count" data-count="voti"></span>
+      </button>
+      <button class="subject-btn" data-view="verifiche" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
+        <span class="sb-label-text">Verifiche</span><span class="sb-count" data-count="verifiche"></span>
+      </button>
+      <button class="subject-btn" data-view="rubriche" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 9v12"/></svg>
+        <span class="sb-label-text">Rubriche</span><span class="sb-count" data-count="rubriche"></span>
+      </button>
+      <button class="subject-btn" data-view="bonusmalus" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span class="sb-label-text">Bonus e malus</span><span class="sb-count" data-count="bonusmalus"></span>
+      </button>
+      <button class="subject-btn" data-view="report" data-also="report-ore report-os" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M8 17v-4"/><path d="M13 17V8"/><path d="M18 17v-7"/></svg>
+        <span class="sb-label-text">Report</span><span class="sb-count" data-count="report"></span>
+      </button>
+        </div>
+      </div>
+
+      <div class="sb-group" data-group="classi" role="group" aria-labelledby="sbg-classi">
+        <button class="sb-group-label" id="sbg-classi" type="button" aria-expanded="true" aria-controls="sbi-classi"><span>Classi e alunni</span><svg class="chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="sb-items" id="sbi-classi">
+      <button class="subject-btn" data-view="classi" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="M7 21l5-5 5 5"/></svg>
+        <span class="sb-label-text">Classi</span><span class="sb-count" data-count="classi"></span>
+      </button>
+      <button class="subject-btn" data-view="alunni" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="sb-label-text">Alunni</span><span class="sb-count" data-count="alunni"></span>
+      </button>
+      <button class="subject-btn" data-view="bes" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><line x1="5.6" y1="5.6" x2="9.5" y2="9.5"/><line x1="14.5" y1="9.5" x2="18.4" y2="5.6"/><line x1="14.5" y1="14.5" x2="18.4" y2="18.4"/><line x1="9.5" y1="14.5" x2="5.6" y2="18.4"/></svg>
+        <span class="sb-label-text">BES</span><span class="sb-count" data-count="bes"></span>
+      </button>
+      <button class="subject-btn" data-view="coordinamento" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l2 2 4-4"/><path d="M3 7l2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>
+        <span class="sb-label-text">Coordinamento</span><span class="sb-count" data-count="coordinamento"></span>
+      </button>
+      <button class="subject-btn" data-view="progettazione" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5z"/><path d="M2 12l10 5 10-5"/><path d="M2 17l10 5 10-5"/></svg>
+        <span class="sb-label-text">Progettazione</span><span class="sb-count" data-count="progettazione"></span>
+      </button>
+        </div>
+      </div>
+
+      <div class="sb-group" data-group="org" role="group" aria-labelledby="sbg-org">
+        <button class="sb-group-label" id="sbg-org" type="button" aria-expanded="true" aria-controls="sbi-org"><span>Organizzazione</span><svg class="chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+        <div class="sb-items" id="sbi-org">
+      <button class="subject-btn" data-view="todo" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
+        <span class="sb-label-text">To-do</span><span class="sb-count" data-count="todo"></span>
+      </button>
+      <button class="subject-btn" data-view="materiale" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+        <span class="sb-label-text">Materiale</span><span class="sb-count" data-count="materiale"></span>
+      </button>
+        </div>
+      </div>
+
+      <!-- Strumenti esterni (si aprono in una nuova scheda) -->
+      <details class="sb-links">
+        <summary class="subject-btn">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <span class="sb-label-text">Collegamenti</span>
+          <svg class="chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </summary>
+        <a class="subject-btn" href="https://www.portaleargo.it/" target="_blank" rel="noopener noreferrer" title="Apri Argo in una nuova scheda">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l10-5 10 5-10 5-10-5z"/><path d="M6 11v5c0 1.5 2.5 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v7"/></svg>
+        Argo
+      </a>
+        <a class="subject-btn" href="https://drive.google.com/" target="_blank" rel="noopener noreferrer" title="Apri Google Drive in una nuova scheda">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+        Drive personale
+      </a>
+        <a class="subject-btn" href="https://silvioluca.github.io/Galileo-lab/" target="_blank" rel="noopener noreferrer" title="Apri Galileo Lab in una nuova scheda">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)"/></svg>
+        Galileo Lab
+      </a>
+        <a class="subject-btn" href="https://silvioluca.github.io/Galileo-hub/" target="_blank" rel="noopener noreferrer" title="Apri Galileo Hub in una nuova scheda">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="2.3" fill="currentColor" stroke="none"/><path d="M6.5 8 9 14"/><circle cx="15" cy="10" r="5.2"/></svg>
+        Galileo Hub
+      </a>
+      </details>
+    </div>
+
+    <!-- Account e impostazioni -->
+    <div class="sb-foot">
+      <button class="sb-act sb-act-wide" id="gcal-status" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+      </svg>
+        <span class="sb-act-t">Google Calendar: non collegato</span>
+      </button>
+      <button class="sb-act" id="theme-toggle" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/>
         <line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
         <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/>
         <line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
         <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
       </svg>
-    </button>
-    <div class="tb-dropdown" id="dd-header-azioni">
-      <button class="btn-icon tb-dropdown-trigger" title="Azioni" aria-label="Azioni">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+        <span class="sb-act-t">Tema scuro</span>
       </button>
-      <div class="tb-dropdown-menu tb-dropdown-menu-right hidden">
+      <div class="tb-dropdown" id="dd-header-azioni">
+        <button class="sb-act tb-dropdown-trigger" type="button" aria-haspopup="menu">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="5"/><path d="M5 9v11h14V9"/><line x1="10" y1="13" x2="14" y2="13"/></svg>
+          <span class="sb-act-t">Backup</span>
+        </button>
+        <div class="tb-dropdown-menu tb-dropdown-menu-up hidden">
         <button class="tb-dropdown-item" id="btn-export">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Esporta backup
@@ -47,189 +214,14 @@
         </button>
         <input type="file" id="import-file" accept="application/json" hidden/>
       </div>
-    </div>
-    <button class="btn-icon" id="gcal-status" title="Google Calendar: non connesso — clicca per collegare" aria-label="Stato Google Calendar">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-      </svg>
-    </button>
-    <img class="user-avatar hidden" id="user-avatar" alt="Utente"/>
-    <button class="btn-icon" id="btn-logout" title="Esci" aria-label="Esci">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      </div>
+      <button class="sb-act" id="btn-logout" type="button">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
       </svg>
-    </button>
-  </div>
-</header>
-
-<!-- Backdrop sidebar (mobile/tablet) -->
-<div class="sidebar-backdrop" id="sidebar-backdrop"></div>
-
-<!-- ── Layout ─────────────────────────────────────────────────── -->
-<div class="layout">
-
-  <!-- Sidebar -->
-  <nav class="sidebar" id="sidebar">
-    <div class="sidebar-section-label">Sezioni</div>
-    <div class="subject-toggle">
-      <button class="subject-btn active" data-view="dashboard">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
-        Dashboard
-      </button>
-
-      <div class="subject-group" data-group="alunni">
-        <button class="subject-group-toggle">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <span class="subject-group-label">Alunni</span>
-          <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
-        </button>
-        <div class="subject-group-children">
-          <button class="subject-btn subject-btn-sub" data-view="alunni">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-            Elenco alunni
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="alunno-detail">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/></svg>
-            Scheda alunno
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="bes">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a5 5 0 0 0-5 5v3a5 5 0 0 0 10 0V7a5 5 0 0 0-5-5z"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M19 10c0 4-3 7-7 7s-7-3-7-7"/></svg>
-            BES
-          </button>
-        </div>
-      </div>
-
-      <div class="subject-group" data-group="classi">
-        <button class="subject-group-toggle">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-          <span class="subject-group-label">Classi</span>
-          <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
-        </button>
-        <div class="subject-group-children">
-          <button class="subject-btn subject-btn-sub" data-view="classi">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-            Elenco classi
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="classe-detail">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="4" y1="10" x2="20" y2="10"/></svg>
-            Scheda classe
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="coordinamento">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><polyline points="16 11 18 13 22 9"/></svg>
-            Coordinamento
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="progettazione">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-            Progettazione
-          </button>
-        </div>
-      </div>
-
-      <div class="subject-group" data-group="voti">
-        <button class="subject-group-toggle">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-          <span class="subject-group-label">Voti</span>
-          <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
-        </button>
-        <div class="subject-group-children">
-          <button class="subject-btn subject-btn-sub" data-view="voti">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-            Elenco voti
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="verifiche">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/><line x1="15" y1="9" x2="15" y2="21"/></svg>
-            Verifiche
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="rubriche">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-            Rubriche valutative
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="bonusmalus">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            Bonus/Malus
-          </button>
-        </div>
-      </div>
-
-      <button class="subject-btn" data-view="lezioni">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        Lezioni
-      </button>
-      <button class="subject-btn" data-view="compiti">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        Compiti
-      </button>
-      <button class="subject-btn" data-view="todo">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-        To-do
-      </button>
-
-      <div class="subject-group" data-group="gestione-oraria">
-        <button class="subject-group-toggle">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          <span class="subject-group-label">Gestione oraria</span>
-          <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
-        </button>
-        <div class="subject-group-children">
-          <button class="subject-btn subject-btn-sub" data-view="orario">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            Orario
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="calendario">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            Calendario
-          </button>
-        </div>
-      </div>
-
-      <div class="subject-group" data-group="report">
-        <button class="subject-group-toggle">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="9" y1="11" x2="12" y2="11"/></svg>
-          <span class="subject-group-label">Report</span>
-          <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>
-        </button>
-        <div class="subject-group-children">
-          <button class="subject-btn subject-btn-sub" data-view="report">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-            Report voti
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="report-ore">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            Report ore
-          </button>
-          <button class="subject-btn subject-btn-sub" data-view="report-os">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/><line x1="15" y1="9" x2="15" y2="21"/></svg>
-            Report orali/scritti
-          </button>
-        </div>
-      </div>
-
-      <button class="subject-btn" data-view="materiale">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
-        Materiale
+        <span class="sb-act-t">Esci</span>
       </button>
     </div>
-
-    <!-- Link esterni: strumenti al di fuori dell'app, sempre in fondo alla sidebar -->
-    <div class="sidebar-footer">
-      <a class="subject-btn" href="https://www.portaleargo.it/" target="_blank" rel="noopener noreferrer" title="Apri Argo in una nuova scheda">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l10-5 10 5-10 5-10-5z"/><path d="M6 11v5c0 1.5 2.5 3 6 3s6-1.5 6-3v-5"/><path d="M22 9v7"/></svg>
-        Argo
-      </a>
-      <a class="subject-btn" href="https://drive.google.com/" target="_blank" rel="noopener noreferrer" title="Apri Google Drive in una nuova scheda">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
-        Drive personale
-      </a>
-      <a class="subject-btn" href="https://silvioluca.github.io/Galileo-lab/" target="_blank" rel="noopener noreferrer" title="Apri Galileo Lab in una nuova scheda">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)"/></svg>
-        Galileo Lab
-      </a>
-      <a class="subject-btn" href="https://silvioluca.github.io/Galileo-hub/" target="_blank" rel="noopener noreferrer" title="Apri Galileo Hub in una nuova scheda">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="2.3" fill="currentColor" stroke="none"/><path d="M6.5 8 9 14"/><circle cx="15" cy="10" r="5.2"/></svg>
-        Galileo Hub
-      </a>
-    </div>
-
   </nav>
 
   <!-- Main -->
@@ -238,17 +230,24 @@
     <!-- Filters bar -->
     <div class="filters-bar" id="filters-bar">
       <div class="filters-left">
-        <h1 class="page-title" id="page-title">Dashboard</h1>
+        <div class="page-head"><h1 class="page-title" id="page-title">Oggi</h1><p class="page-sub" id="page-sub"></p></div>
       </div>
-      <div class="filters-right">
-        <select class="filter-select" id="filter-anno" title="Anno scolastico"></select>
+      <!-- Telefono: i filtri stanno dietro un pulsante, così la lezione in
+           corso è la prima cosa sotto il titolo -->
+      <button class="btn-ghost filters-toggle" id="filters-toggle" type="button" aria-expanded="false" aria-controls="filters-right">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/></svg>
+        <span id="filters-summary">Filtri</span>
+      </button>
+      <!-- Filtri della vista: sulla riga sotto -->
+      <div class="filters-right" id="filters-right">
+        <select class="filter-select" id="filter-anno" title="Anno scolastico" aria-label="Anno scolastico"></select>
         <select class="filter-select" id="filter-istituto" title="Istituto"></select>
         <select class="filter-select" id="filter-classe" title="Classe"></select>
         <select class="filter-select hidden" id="filter-alunno-scheda" title="Alunno"></select>
         <select class="filter-select hidden" id="filter-materia" title="Materia"></select>
         <select class="filter-select hidden" id="filter-alunno-report" title="Alunno"></select>
-        <input type="date" class="filter-select hidden" id="filter-da" title="Dal"/>
-        <input type="date" class="filter-select hidden" id="filter-a" title="Al"/>
+        <span class="date-pair"><label class="date-lbl">dal <input type="date" class="filter-select hidden" id="filter-da"/></label>
+        <label class="date-lbl">al <input type="date" class="filter-select hidden" id="filter-a"/></label></span>
         <div class="search-wrap" id="search-wrap">
           <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -256,60 +255,51 @@
           <input type="text" class="search-input" id="search-input" placeholder="Cerca…"/>
         </div>
         <div class="dash-toolbar hidden" id="dash-toolbar">
-          <button class="btn-icon hidden" id="btn-dash-reset" title="Ripristina disposizione predefinita">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-9.36L1 10"/></svg>
-          </button>
-          <button class="btn-icon" id="btn-dash-edit" title="Personalizza dashboard: sposta e ridimensiona i pannelli">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-          </button>
+          <button class="btn-icon has-label hidden" id="btn-dash-reset" title="Ripristina disposizione predefinita">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-9.36L1 10"/></svg><span class="btn-lbl">Ripristina</span></button>
+          <button class="btn-icon has-label" id="btn-dash-edit" title="Personalizza dashboard: sposta e ridimensiona i pannelli">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg><span class="btn-lbl">Personalizza</span></button>
         </div>
       </div>
+      <!-- Azione principale, uguale in ogni vista: in fondo alla riga del titolo -->
+      <button class="btn-primary btn-new-event" id="btn-new-event" type="button"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Nuovo evento</span></button>
     </div>
 
     <!-- Dashboard view -->
     <section id="view-dashboard">
-      <div class="stat-grid" id="stat-grid"></div>
-      <div class="dash-grid" id="dashboard-grid">
-        <div class="panel dash-widget" data-widget-id="lezioni-compiti" data-w="2" data-h="3">
+      <!-- In testa, prima di tutto: cosa c'è oggi. Non fa parte della griglia
+           personalizzabile, così resta sempre la prima cosa che si legge. -->
+      <div class="oggi-top">
+        <div class="panel oggi-hero" aria-labelledby="oggi-hero-title">
           <div class="panel-head">
-            <span class="dash-widget-handle" title="Trascina per spostare"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="8" cy="6" r="1.5"/><circle cx="16" cy="6" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></span>
-            <span class="panel-title">Lezioni e compiti di oggi</span>
+            <h2 class="panel-title" id="oggi-hero-title">Lezioni e compiti di oggi</h2>
           </div>
+          <div class="day-strip" id="day-strip"></div>
           <div class="dash-list" id="dash-lezioni-oggi"></div>
-          <div class="dash-widget-resize" title="Ridimensiona"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 20 20 20 20 16"/><line x1="20" y1="20" x2="12" y2="12"/></svg></div>
         </div>
-        <div class="panel dash-widget" data-widget-id="calendario" data-w="2" data-h="6">
+        <div class="stat-grid" id="stat-grid"></div>
+        <!-- Cosa sta arrivando: verifiche e, sotto, gli eventi dei prossimi
+             14 giorni (un clic su un giorno del calendario li filtra) -->
+        <div class="panel oggi-arrivo" aria-labelledby="oggi-arrivo-title">
           <div class="panel-head">
-            <span class="dash-widget-handle" title="Trascina per spostare"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="8" cy="6" r="1.5"/><circle cx="16" cy="6" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></span>
-            <span class="panel-title">Calendario</span>
-            <div class="mini-cal-nav">
-              <button class="btn-icon btn-icon-sm" id="dash-cal-prev" type="button" title="Mese precedente"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
-              <span class="mini-cal-label" id="dash-cal-label"></span>
-              <button class="btn-icon btn-icon-sm" id="dash-cal-next" type="button" title="Mese successivo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
-            </div>
+            <h2 class="panel-title" id="oggi-arrivo-title">In arrivo</h2>
           </div>
-          <div class="mini-cal" id="dash-cal-grid"></div>
-          <div class="mini-cal-list-head">
+          <h3 class="arrivo-sub">Verifiche e interrogazioni</h3>
+          <div class="dash-list" id="dash-verifiche-arrivo"></div>
+          <div class="mini-cal-list-head arrivo-sub">
             <span id="dash-cal-list-title">Prossimi 14 giorni</span>
             <button class="btn-link hidden" id="dash-cal-list-reset" type="button">Mostra prossimi</button>
           </div>
           <div class="dash-list" id="dash-appt-colloqui"></div>
-          <div class="dash-widget-resize" title="Ridimensiona"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 20 20 20 20 16"/><line x1="20" y1="20" x2="12" y2="12"/></svg></div>
         </div>
+      </div>
+      <div class="dash-grid" id="dashboard-grid">
         <div class="panel dash-widget" data-widget-id="compiti-scadenza" data-w="2" data-h="3">
           <div class="panel-head">
             <span class="dash-widget-handle" title="Trascina per spostare"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="8" cy="6" r="1.5"/><circle cx="16" cy="6" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></span>
             <span class="panel-title">Compiti in scadenza oggi</span>
           </div>
           <div class="dash-list" id="dash-compiti-scadenza-oggi"></div>
-          <div class="dash-widget-resize" title="Ridimensiona"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 20 20 20 20 16"/><line x1="20" y1="20" x2="12" y2="12"/></svg></div>
-        </div>
-        <div class="panel dash-widget" data-widget-id="verifiche-arrivo" data-w="2" data-h="3">
-          <div class="panel-head">
-            <span class="dash-widget-handle" title="Trascina per spostare"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="8" cy="6" r="1.5"/><circle cx="16" cy="6" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></span>
-            <span class="panel-title">Verifiche e interrogazioni in arrivo</span>
-          </div>
-          <div class="dash-list" id="dash-verifiche-arrivo"></div>
           <div class="dash-widget-resize" title="Ridimensiona"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 20 20 20 20 16"/><line x1="20" y1="20" x2="12" y2="12"/></svg></div>
         </div>
         <div class="panel dash-widget" data-widget-id="todo" data-w="2" data-h="3">
@@ -320,20 +310,33 @@
           <div class="dash-list" id="dash-todo"></div>
           <div class="dash-widget-resize" title="Ridimensiona"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 20 20 20 20 16"/><line x1="20" y1="20" x2="12" y2="12"/></svg></div>
         </div>
-        <div class="panel dash-widget" data-widget-id="chart-classi-media" data-w="2" data-h="4">
+        <div class="panel dash-widget" data-widget-id="calendario" data-w="2" data-h="4">
+          <div class="panel-head">
+            <span class="dash-widget-handle" title="Trascina per spostare"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="8" cy="6" r="1.5"/><circle cx="16" cy="6" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></span>
+            <span class="panel-title">Calendario</span>
+            <div class="mini-cal-nav">
+              <button class="btn-icon btn-icon-sm" id="dash-cal-prev" type="button" title="Mese precedente"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
+              <span class="mini-cal-label" id="dash-cal-label"></span>
+              <button class="btn-icon btn-icon-sm" id="dash-cal-next" type="button" title="Mese successivo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
+            </div>
+          </div>
+          <div class="mini-cal" id="dash-cal-grid"></div>
+          <div class="dash-widget-resize" title="Ridimensiona"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 20 20 20 20 16"/><line x1="20" y1="20" x2="12" y2="12"/></svg></div>
+        </div>
+        <div class="panel dash-widget" data-widget-id="chart-classi-media" data-w="1" data-h="4">
           <div class="panel-head">
             <span class="dash-widget-handle" title="Trascina per spostare"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="8" cy="6" r="1.5"/><circle cx="16" cy="6" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></span>
             <span class="panel-title" id="dash-chart-media-title">Media per classe</span>
           </div>
-          <div class="chart-box"><canvas id="chart-classi-media"></canvas></div>
+          <div class="cmp-list" id="dash-media-classi"></div>
           <div class="dash-widget-resize" title="Ridimensiona"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 20 20 20 20 16"/><line x1="20" y1="20" x2="12" y2="12"/></svg></div>
         </div>
-        <div class="panel dash-widget" data-widget-id="chart-classi-verifiche" data-w="2" data-h="4">
+        <div class="panel dash-widget" data-widget-id="chart-classi-verifiche" data-w="1" data-h="4">
           <div class="panel-head">
             <span class="dash-widget-handle" title="Trascina per spostare"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="8" cy="6" r="1.5"/><circle cx="16" cy="6" r="1.5"/><circle cx="8" cy="12" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="8" cy="18" r="1.5"/><circle cx="16" cy="18" r="1.5"/></svg></span>
             <span class="panel-title" id="dash-chart-verifiche-title">Verifiche per classe</span>
           </div>
-          <div class="chart-box"><canvas id="chart-classi-verifiche"></canvas></div>
+          <div class="cmp-list" id="dash-verifiche-classi"></div>
           <div class="dash-widget-resize" title="Ridimensiona"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 20 20 20 20 16"/><line x1="20" y1="20" x2="12" y2="12"/></svg></div>
         </div>
       </div>
@@ -343,21 +346,26 @@
     <section id="view-alunni" class="hidden">
       <div class="view-toolbar notion-toolbar">
         <span class="toolbar-info" id="alunni-count"></span>
-        <button class="btn-icon btn-raggruppa" data-rg="alunni" title="Raggruppa per classe">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-        </button>
-        <button class="btn-icon" id="btn-import-csv" title="Importa CSV">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-        </button>
+        <div class="tb-more">
+          <button class="btn-ghost tb-more-btn" type="button" aria-expanded="false">Azioni</button>
+          <div class="tb-more-items">
+          <button class="btn-icon has-label btn-raggruppa" data-rg="alunni" title="Raggruppa per classe">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><span class="btn-lbl">Per classe</span></button>
+          <button class="btn-icon has-label" id="btn-import-csv" title="Importa CSV">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="btn-lbl">Importa CSV</span></button>
+          </div>
+        </div>
+        <button class="btn-icon has-label btn-icon-primary" id="btn-add-student" title="Aggiungi un alunno">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg><span class="btn-lbl">Nuovo alunno</span></button>
       </div>
       <div class="floating-bulk-bar hidden" id="alunni-bulk-bar">
         <span class="toolbar-info" id="alunni-sel-count"></span>
-        <button class="btn-icon" id="btn-alunni-select-all" title="Seleziona tutto">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-danger" id="btn-alunni-elimina-bulk" title="Elimina selezionati">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-alunni-select-all" title="Seleziona tutto">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label btn-icon-danger" id="btn-alunni-elimina-bulk" title="Elimina selezionati">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
       </div>
       <div class="panel table-panel">
         <div class="table-wrap" id="stu-wrap"></div>
@@ -367,7 +375,7 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
         </div>
-        <h3>Nessun alunno</h3>
+        <h2>Nessun alunno</h2>
         <p>Aggiungi il primo alunno con "Nuovo alunno" o importa un CSV.</p>
       </div>
     </section>
@@ -380,9 +388,8 @@
           <button class="seg-btn" data-bv="elenco">Elenco</button>
         </div>
         <span class="toolbar-info" id="bes-count"></span>
-        <button class="btn-icon btn-raggruppa" data-rg="bes" title="Raggruppa per classe">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-        </button>
+        <button class="btn-icon has-label btn-raggruppa" data-rg="bes" title="Raggruppa per classe">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><span class="btn-lbl">Per classe</span></button>
       </div>
       <div id="bes-schede-view">
         <div class="bes-list" id="bes-list"></div>
@@ -390,15 +397,12 @@
       <div id="bes-elenco-view" class="hidden">
         <div class="floating-bulk-bar hidden" id="bes-bulk-bar">
           <span class="toolbar-info" id="bes-sel-count"></span>
-          <button class="btn-icon" id="btn-bes-select-all" title="Seleziona tutto">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-          </button>
-        <button class="btn-icon bulk-edit-btn hidden" id="btn-bes-modifica-bulk" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-          <button class="btn-icon btn-icon-danger" id="btn-bes-rimuovi-bulk" title="Rimuovi da BES selezionati">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          <button class="btn-icon has-label" id="btn-bes-select-all" title="Seleziona tutto">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-bes-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+          <button class="btn-icon has-label btn-icon-danger" id="btn-bes-rimuovi-bulk" title="Rimuovi da BES selezionati">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Rimuovi da BES</span></button>
         </div>
         <div class="panel table-panel">
           <div class="table-wrap" id="bes-elenco-wrap"></div>
@@ -409,7 +413,7 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a5 5 0 0 0-5 5v3a5 5 0 0 0 10 0V7a5 5 0 0 0-5-5z"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
         </div>
-        <h3>Nessun alunno con PDP o PEI</h3>
+        <h2>Nessun alunno con PDP o PEI</h2>
         <p>Imposta il profilo di uno o più alunni dalla scheda Alunni: compariranno qui.</p>
       </div>
     </section>
@@ -421,15 +425,12 @@
       </div>
       <div class="floating-bulk-bar hidden" id="classi-bulk-bar">
         <span class="toolbar-info" id="classi-sel-count"></span>
-        <button class="btn-icon" id="btn-classi-select-all" title="Seleziona tutto">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-        </button>
-        <button class="btn-icon" id="btn-classi-promuovi-bulk" title="Promuovi selezionate">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-danger" id="btn-classi-elimina-bulk" title="Elimina selezionate">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-classi-select-all" title="Seleziona tutto">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label" id="btn-classi-promuovi-bulk" title="Promuovi selezionate">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg><span class="btn-lbl">Promuovi</span></button>
+        <button class="btn-icon has-label btn-icon-danger" id="btn-classi-elimina-bulk" title="Elimina selezionate">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
       </div>
       <div class="panel table-panel">
         <div class="table-wrap" id="classi-wrap"></div>
@@ -438,7 +439,7 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
         </div>
-        <h3>Nessuna classe</h3>
+        <h2>Nessuna classe</h2>
         <p>Le classi compaiono quando gli alunni hanno una classe assegnata.</p>
       </div>
     </section>
@@ -449,69 +450,71 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
         </div>
-        <h3>Scegli anche l'anno</h3>
+        <h2>Scegli anche l'anno</h2>
         <p>Con una classe specifica serve anche un anno specifico: la stessa classe (es. "3A") in anni diversi è una coorte diversa di alunni.</p>
       </div>
       <div id="cd-content">
-        <div class="view-toolbar notion-toolbar">
-          <button class="btn-icon btn-back" id="cm-back" title="Torna alle classi">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-          </button>
+        <div class="view-toolbar">
+          <button class="btn-icon has-label btn-back" id="cm-back" title="Torna alle classi">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg><span class="btn-lbl">Classi</span></button>
+          <button class="btn-ghost" id="btn-classe-alunni">Vai agli alunni</button>
+          <div class="tb-more">
+          <button class="btn-ghost tb-more-btn" type="button" aria-expanded="false">Azioni</button>
+          <div class="tb-more-items">
+          <button class="btn-ghost" id="btn-classe-modifica">Modifica classe</button>
+          <button class="btn-ghost" id="btn-classe-promuovi">Promuovi all'anno successivo</button>
+          <button class="btn-ghost btn-danger-ghost" id="btn-classe-elimina">Elimina classe</button>
+          </div>
         </div>
-        <div class="panel" style="margin-bottom:16px">
-          <div class="cm-header">
-            <div>
-              <h2 class="modal-title" id="cm-title"></h2>
-              <div class="cm-sub" id="cm-sub"></div>
+        </div>
+        <header class="rec-head">
+          <div class="rec-block cls-block" id="cm-bars" aria-hidden="true"></div>
+          <div class="rec-id">
+            <h2 class="rec-title" id="cm-title"></h2>
+            <div class="cm-sub" id="cm-sub"></div>
+            <div class="cm-sub" id="cm-media"></div>
+          </div>
+          <div class="stat-grid rec-figs" id="cd-stat-grid"></div>
+        </header>
+        <section class="field-sec">
+          <div class="panel-head"><h3 class="panel-title">Tutti i voti, in ordine di data</h3><span class="stat-sub" id="cd-field-note"></span></div>
+          <div class="chart-box"><canvas id="chart-classe-andamento"></canvas></div>
+        </section>
+        <div class="split">
+          <section class="split-main">
+            <div class="panel-head">
+              <h3 class="panel-title">Registro voti</h3>
+              <div class="cd-grid-filters">
+                <select class="filter-select" id="cd-grid-materia" title="Materia"></select>
+                <select class="filter-select" id="cd-grid-tipo" title="Tipologia">
+                  <option value="all">Tutti i tipi</option>
+                  <option value="scritto">Scritto</option>
+                  <option value="orale">Orale</option>
+                  <option value="pratico">Pratico</option>
+                </select>
+              </div>
             </div>
-            <span class="modal-topic" id="cm-media"></span>
-          </div>
-          <div class="cm-actions">
-            <button class="btn-ghost" id="btn-classe-alunni">Vai agli alunni</button>
-            <button class="btn-ghost" id="btn-classe-modifica">Modifica classe</button>
-            <button class="btn-ghost" id="btn-classe-promuovi">Promuovi all'anno successivo</button>
-            <button class="btn-ghost btn-danger-ghost" id="btn-classe-elimina">Elimina classe</button>
-          </div>
-        </div>
-        <div class="stat-grid" id="cd-stat-grid" style="margin-bottom:16px"></div>
-        <div class="chart-grid">
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Sufficienze</span></div>
-            <div class="chart-box chart-box-sm"><canvas id="chart-classe-suff"></canvas></div>
-          </div>
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Distribuzione medie alunni</span></div>
-            <div class="chart-box chart-box-sm"><canvas id="chart-classe-medie"></canvas></div>
-          </div>
-          <div class="panel panel-wide">
-            <div class="panel-head"><span class="panel-title">Andamento voto medio nel tempo</span></div>
-            <div class="chart-box"><canvas id="chart-classe-andamento"></canvas></div>
-          </div>
-          <div class="panel panel-wide">
-            <div class="panel-head"><span class="panel-title">Distribuzione voti singoli</span></div>
-            <div class="chart-box"><canvas id="chart-classe-dist"></canvas></div>
-          </div>
-        </div>
-
-        <div class="panel" style="margin-top:16px">
-          <div class="panel-head"><span class="panel-title">Verifiche e interrogazioni</span></div>
-          <div class="dash-list" id="cd-verifiche-list"></div>
-        </div>
-
-        <div class="panel table-panel" style="margin-top:16px">
-          <div class="panel-head" style="padding:12px 12px 0">
-            <span class="panel-title">Registro voti</span>
-            <div class="cd-grid-filters">
-              <select class="filter-select" id="cd-grid-materia" title="Materia"></select>
-              <select class="filter-select" id="cd-grid-tipo" title="Tipologia">
-                <option value="all">Tutti i tipi</option>
-                <option value="scritto">Scritto</option>
-                <option value="orale">Orale</option>
-                <option value="pratico">Pratico</option>
-              </select>
-            </div>
-          </div>
-          <div class="table-wrap" id="cd-grid-wrap"></div>
+            <p class="stat-sub reg-hint" id="cd-grid-hint"></p>
+            <div class="table-wrap" id="cd-grid-wrap"></div>
+          </section>
+          <aside class="split-side">
+            <section>
+              <h3 class="panel-title">Sufficienze</h3>
+              <div class="ratio" id="cd-suff"></div>
+            </section>
+            <section>
+              <h3 class="panel-title">Medie degli alunni</h3>
+              <div class="chart-box chart-box-sm"><canvas id="chart-classe-medie"></canvas></div>
+            </section>
+            <section>
+              <h3 class="panel-title">Voti singoli</h3>
+              <div class="chart-box chart-box-sm"><canvas id="chart-classe-dist"></canvas></div>
+            </section>
+            <section>
+              <h3 class="panel-title">Verifiche e interrogazioni</h3>
+              <div class="dash-list" id="cd-verifiche-list"></div>
+            </section>
+          </aside>
         </div>
       </div>
     </section>
@@ -523,35 +526,37 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         </div>
-        <h3>Scegli anno e classe</h3>
-        <p>Il Coordinamento riguarda una classe specifica: imposta sia l'anno sia la classe nei filtri in alto.</p>
+        <h2>Scegli una classe</h2>
+        <p>Il coordinamento riguarda una classe alla volta. Puoi cambiarla in ogni momento dai filtri in alto.</p>
+        <div class="pick-list" id="coord-pick"></div>
       </div>
       <div id="coord-content">
-        <div class="view-toolbar notion-toolbar">
-          <button class="btn-icon btn-back" id="coord-back" title="Torna alle classi">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-          </button>
+        <div class="view-toolbar">
+          <button class="btn-icon has-label btn-back" id="coord-back" title="Torna alle classi">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg><span class="btn-lbl">Classi</span></button>
         </div>
-        <div class="panel" style="margin-bottom:16px">
-          <div class="cm-header">
-            <div>
-              <h2 class="modal-title" id="coord-title"></h2>
-              <div class="cm-sub" id="coord-sub"></div>
+        <header class="rec-head">
+          <div class="rec-block cls-block" id="coord-bars" aria-hidden="true"></div>
+          <div class="rec-id">
+            <h2 class="rec-title" id="coord-title"></h2>
+            <div class="cm-sub" id="coord-sub"></div>
+          </div>
+          <div class="stat-grid rec-figs" id="coord-stat-grid"></div>
+        </header>
+        <div class="split">
+          <section class="split-main">
+            <div class="panel-head">
+              <h3 class="panel-title">Tabelle di coordinamento</h3>
+              <button class="btn-ghost" id="coord-add-table-btn" type="button">Nuova tabella</button>
             </div>
-          </div>
-        </div>
-        <div class="stat-grid" id="coord-stat-grid" style="margin-bottom:16px"></div>
-        <div class="panel" style="margin-bottom:16px">
-          <div class="panel-head"><span class="panel-title">Verifiche e interrogazioni</span></div>
-          <div class="dash-list" id="coord-verifiche-list"></div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <span class="panel-title">Tabelle di coordinamento</span>
-            <button class="btn-ghost" id="coord-add-table-btn" type="button">+ Tabella</button>
-          </div>
-          <div id="coord-tables-list" class="coord-tables-list"></div>
+            <div id="coord-tables-list" class="coord-tables-list"></div>
+          </section>
+          <aside class="split-side">
+            <section>
+              <h3 class="panel-title">Verifiche e interrogazioni</h3>
+              <div class="dash-list" id="coord-verifiche-list"></div>
+            </section>
+          </aside>
         </div>
       </div>
     </section>
@@ -561,100 +566,110 @@
          d'insieme — testo libero, salvataggio automatico al blur -->
     <section id="view-progettazione" class="hidden">
       <div class="view-toolbar notion-toolbar">
+        <div class="seg-toggle" id="prog-view-toggle" role="group" aria-label="Come mostrare la progettazione">
+          <button class="seg-btn active" type="button" data-pv="colonne">Colonne</button>
+          <button class="seg-btn" type="button" data-pv="elenco">Elenco</button>
+        </div>
         <span class="toolbar-info" id="progettazione-info"></span>
       </div>
       <div class="empty-state hidden" id="progettazione-empty">
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         </div>
-        <h3>Nessuna classe</h3>
+        <h2>Nessuna classe</h2>
         <p>Imposta l'anno e assicurati che ci siano classi con alunni iscritti.</p>
       </div>
       <div class="prog-board" id="progettazione-board"></div>
+      <div class="table-wrap hidden" id="progettazione-elenco"></div>
     </section>
 
     <!-- Voti view -->
     <section id="view-voti" class="hidden">
       <div class="view-toolbar notion-toolbar">
+        <div class="seg-toggle" id="voti-view-toggle" role="group" aria-label="Come mostrare i voti">
+          <button class="seg-btn active" type="button" data-vv="prove">Per prova</button>
+          <button class="seg-btn" type="button" data-vv="elenco">Elenco</button>
+        </div>
         <span class="toolbar-info" id="voti-count"></span>
-        <button class="btn-icon btn-raggruppa" data-rg="voti" title="Raggruppa per classe">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-        </button>
-        <button class="btn-icon" id="btn-import-voti" title="Importa voti">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-        </button>
-        <button class="btn-icon" id="btn-add-grade-classe" title="+ Voto classe">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-primary" id="btn-add-grade-alunno" title="+ Voto alunno">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        </button>
+        <div class="tb-more">
+          <button class="btn-ghost tb-more-btn" type="button" aria-expanded="false">Azioni</button>
+          <div class="tb-more-items">
+          <button class="btn-icon has-label btn-raggruppa" data-rg="voti" title="Raggruppa per classe">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><span class="btn-lbl">Per classe</span></button>
+          <button class="btn-icon has-label" id="btn-import-voti" title="Importa voti">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="btn-lbl">Importa</span></button>
+          </div>
+        </div>
+        <button class="btn-icon has-label" id="btn-add-grade-classe" title="+ Voto classe">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="btn-lbl">Voto classe</span></button>
+        <button class="btn-icon has-label btn-icon-primary" id="btn-add-grade-alunno" title="+ Voto alunno">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span class="btn-lbl">Voto alunno</span></button>
       </div>
       <div class="floating-bulk-bar hidden" id="voti-bulk-bar">
         <span class="toolbar-info" id="voti-sel-count"></span>
-        <button class="btn-icon" id="btn-voti-select-all" title="Seleziona tutto">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-        </button>
-        <button class="btn-icon bulk-edit-btn hidden" id="btn-voti-modifica-bulk" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-danger" id="btn-voti-elimina-bulk" title="Elimina selezionati">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-voti-select-all" title="Seleziona tutto">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-voti-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+        <button class="btn-icon has-label btn-icon-danger" id="btn-voti-elimina-bulk" title="Elimina selezionati">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
       </div>
       <div class="panel table-panel">
         <div class="table-wrap" id="voti-wrap"></div>
       </div>
       <div id="voti-groups" class="hidden"></div>
+      <div id="voti-prove" class="hidden"></div>
       <div class="empty-state hidden" id="voti-empty">
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
         </div>
-        <h3>Nessun voto</h3>
-        <p>Aggiungi un voto con "+ Voto alunno"/"+ Voto classe" o dalla scheda di un alunno.</p>
+        <h2>Nessun voto</h2>
+        <p>Aggiungili con "Voto alunno" o "Voto classe", oppure dalla scheda di un alunno.</p>
       </div>
     </section>
 
     <!-- Verifiche: valutazione (griglia esercizi "usa e getta") + analisi
          (statistiche/grafici) in un'unica sezione. Il select in alto sceglie
          fra "nuova verifica" e una già salvata in precedenza; una verifica è
-         identificata da Descrizione + Data + Classe + Materia insieme (non
-         dalla sola descrizione, altrimenti titoli riusati si mischierebbero) -->
+         identificata da anno, classe, materia e titolo insieme (non dal solo
+         titolo, altrimenti titoli riusati si mischierebbero) -->
     <section id="view-verifiche" class="hidden">
-      <div class="view-toolbar notion-toolbar">
-        <select class="vf-input" id="vf-select" style="max-width:360px" title="Verifica"></select>
+      <div class="view-toolbar">
+        <select class="vf-input" id="vf-select" title="Verifica" aria-label="Verifica"></select>
         <span class="toolbar-info" id="vf-count"></span>
+        <button class="btn-ghost" id="vf-new" type="button">Nuova verifica</button>
       </div>
-      <!-- Analisi: solo per una verifica già salvata, sopra le tabelle voti
-           (i grafici prima, poi sotto la griglia editabile) -->
+      <div class="vf-layout">
+      <aside class="vf-aside" aria-label="Verifiche salvate"><div class="vf-list" id="vf-list"></div></aside>
+      <div class="vf-main">
+      <!-- Analisi: solo per una verifica già salvata, sopra le tabelle voti -->
       <div id="vf-analisi-mode" class="hidden">
-        <div class="panel" style="margin-bottom:16px">
-          <div class="cm-header">
-            <div>
-              <h2 class="modal-title" id="av-title"></h2>
-              <div class="cm-sub" id="av-sub"></div>
-            </div>
-            <div style="display:flex; align-items:center; gap:10px;">
-              <span class="modal-topic" id="av-media"></span>
-              <button class="btn-icon" id="btn-verifica-csv" title="Scarica la tabella dei voti in CSV">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              </button>
-            </div>
+        <header class="rec-head">
+          <div class="rec-block cls-block" id="av-bars" aria-hidden="true"></div>
+          <div class="rec-id">
+            <h2 class="rec-title" id="av-title"></h2>
+            <div class="cm-sub" id="av-sub"></div>
+            <div class="cm-sub" id="av-media"></div>
+            <p class="stat-sub hidden" id="av-note"></p>
           </div>
-        </div>
-        <div class="chart-grid" style="margin-bottom:16px">
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Sufficienze (anello)</span></div>
-            <div class="chart-box chart-box-sm"><canvas id="chart-av-suff"></canvas></div>
-          </div>
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Distribuzione voti (istogramma)</span></div>
-            <div class="chart-box chart-box-sm"><canvas id="chart-av-hist"></canvas></div>
-          </div>
-          <div class="panel panel-wide">
-            <div class="panel-head"><span class="panel-title">Voti per alunno (barre)</span></div>
+          <button class="btn-icon has-label" id="btn-verifica-csv" title="Scarica la tabella dei voti in CSV">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="btn-lbl">Scarica CSV</span></button>
+        </header>
+        <div class="split av-split">
+          <section class="split-main">
+            <h3 class="panel-title">Voti per alunno</h3>
             <div class="chart-box"><canvas id="chart-av-bar"></canvas></div>
-          </div>
+          </section>
+          <aside class="split-side">
+            <section>
+              <h3 class="panel-title">Sufficienze</h3>
+              <div class="ratio" id="av-suff"></div>
+            </section>
+            <section>
+              <h3 class="panel-title">Distribuzione</h3>
+              <div class="chart-box chart-box-sm"><canvas id="chart-av-hist"></canvas></div>
+            </section>
+          </aside>
         </div>
       </div>
 
@@ -693,7 +708,7 @@
             <div class="empty-icon">
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/><line x1="15" y1="9" x2="15" y2="21"/></svg>
             </div>
-            <h3>Imposta la verifica</h3>
+            <h2>Imposta la verifica</h2>
             <p>Scegli anno e classe specifici nei filtri in alto: qui sotto compare la griglia con un alunno per riga.</p>
           </div>
         </div>
@@ -706,12 +721,10 @@
               <button class="seg-btn" type="button" data-vvv="griglia">Griglia di valutazione</button>
             </div>
             <div class="vv-head-actions">
-              <button class="btn-icon" id="btn-vv-punteggi-csv" title="Scarica CSV">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            </button>
-              <button class="btn-icon hidden" id="btn-vv-griglia-csv" title="Scarica CSV">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            </button>
+              <button class="btn-icon has-label" id="btn-vv-punteggi-csv" title="Scarica CSV">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="btn-lbl">Scarica CSV</span></button>
+              <button class="btn-icon has-label hidden" id="btn-vv-griglia-csv" title="Scarica CSV">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="btn-lbl">Scarica CSV</span></button>
               <button class="btn-ghost" id="vv-converti" type="button" title="Converte le percentuali nei tre valori A/B/C della griglia">Converti</button>
               <button class="btn-primary" id="vv-save">Salva voti</button>
             </div>
@@ -734,11 +747,13 @@
           <div id="vv-pratico-gruppo-view" class="hidden">
             <p class="stat-sub" style="margin-bottom:10px">Crea uno o più gruppi: stesso voto e commento per tutti gli alunni di quel gruppo. Un alunno può stare in un solo gruppo alla volta — appena scelto sparisce dalle select degli altri gruppi.</p>
             <div id="vv-pratico-gruppi-wrap"></div>
-            <div class="vv-es-foot" style="margin-top:10px">
+            <div class="vv-es-foot">
               <button class="btn-ghost" type="button" id="vv-add-gruppo">+ Gruppo</button>
             </div>
           </div>
         </div>
+      </div>
+      </div>
       </div>
     </section>
 
@@ -750,12 +765,10 @@
           <button class="seg-btn" data-rv="elenco">Elenco</button>
         </div>
         <span class="toolbar-info" id="rubriche-count"></span>
-        <button class="btn-icon" id="btn-import-rubrica" title="Importa CSV">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-primary" id="btn-add-rubrica" title="Nuova rubrica">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-import-rubrica" title="Importa CSV">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="btn-lbl">Importa CSV</span></button>
+        <button class="btn-icon has-label btn-icon-primary" id="btn-add-rubrica" title="Nuova rubrica">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="btn-lbl">Nuova rubrica</span></button>
       </div>
       <div id="rub-schede-view">
         <div class="rub-list" id="rubriche-list"></div>
@@ -763,18 +776,14 @@
       <div id="rub-elenco-view" class="hidden">
         <div class="floating-bulk-bar hidden" id="rubriche-bulk-bar">
           <span class="toolbar-info" id="rubriche-sel-count"></span>
-          <button class="btn-icon" id="btn-rubriche-select-all" title="Seleziona tutto">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-          </button>
-        <button class="btn-icon bulk-edit-btn hidden" id="btn-rubriche-modifica-bulk" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-          <button class="btn-icon" id="btn-rubriche-duplica-bulk" title="Duplica">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          </button>
-          <button class="btn-icon btn-icon-danger" id="btn-rubriche-elimina-bulk" title="Elimina selezionate">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          <button class="btn-icon has-label" id="btn-rubriche-select-all" title="Seleziona tutto">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-rubriche-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+          <button class="btn-icon has-label" id="btn-rubriche-duplica-bulk" title="Duplica">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="btn-lbl">Duplica</span></button>
+          <button class="btn-icon has-label btn-icon-danger" id="btn-rubriche-elimina-bulk" title="Elimina selezionate">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
         </div>
         <div class="panel table-panel">
           <div class="table-wrap" id="rubriche-elenco-wrap"></div>
@@ -784,7 +793,7 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         </div>
-        <h3>Nessuna rubrica</h3>
+        <h2>Nessuna rubrica</h2>
         <p>Crea una rubrica da zero con "+ Rubrica" o importane una da CSV (formato Dimensione/Livello, un indicatore per riga).</p>
       </div>
     </section>
@@ -799,9 +808,8 @@
            più alunni insieme); la rimozione puntuale cliccando l'icona in cella -->
       <div class="floating-bulk-bar hidden" id="bm-bulk-bar">
         <span class="toolbar-info" id="bm-sel-count"></span>
-        <button class="btn-icon" id="btn-bm-select-all" title="Seleziona tutto">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-bm-select-all" title="Seleziona tutto">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
         <span id="bm-bulk-add"></span>
       </div>
       <div class="panel table-panel">
@@ -811,7 +819,7 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
         </div>
-        <h3>Nessun alunno</h3>
+        <h2>Nessun alunno</h2>
         <p>Non ci sono alunni con i filtri correnti.</p>
       </div>
     </section>
@@ -833,11 +841,30 @@
             Elenco
           </button>
         </div>
+        <div class="tb-nav hidden" data-nav="settimana">
+            <span class="cal-nav-label" id="lez-week-label"></span>
+            <button class="btn-ghost" id="lez-week-today">Oggi</button>
+            <button class="pager-arrow" id="lez-week-prev" title="Settimana precedente">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button class="pager-arrow" id="lez-week-next" title="Settimana successiva">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        <div class="tb-nav hidden" data-nav="calendario">
+            <span class="cal-nav-label" id="lez-month-label"></span>
+            <button class="btn-ghost" id="lez-month-today">Oggi</button>
+            <button class="pager-arrow" id="lez-month-prev" title="Mese precedente">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button class="pager-arrow" id="lez-month-next" title="Mese successivo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
         <span class="toolbar-info" id="lezioni-count"></span>
         <div class="tb-dropdown" id="dd-lezioni-raggruppa">
-          <button class="btn-icon btn-raggruppa" data-rg="lezioni" id="btn-lezioni-raggruppa" title="Raggruppa">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-          </button>
+          <button class="btn-icon has-label btn-raggruppa" data-rg="lezioni" id="btn-lezioni-raggruppa" title="Raggruppa">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><span class="btn-lbl">Raggruppa</span></button>
           <div class="tb-dropdown-menu hidden">
             <div class="tb-dropdown-title">Raggruppa per</div>
             <button class="tb-dropdown-item" data-rg-option="classe">
@@ -858,29 +885,28 @@
             </button>
           </div>
         </div>
-        <button class="btn-icon" id="btn-import-lezioni" title="Importa CSV">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-primary" id="btn-add-lezione" title="Nuova lezione">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
+        <div class="tb-more">
+          <button class="btn-ghost tb-more-btn" type="button" aria-expanded="false">Azioni</button>
+          <div class="tb-more-items">
+          <button class="btn-icon has-label" id="btn-import-lezioni" title="Importa CSV">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="btn-lbl">Importa CSV</span></button>
+          <button class="btn-icon has-label btn-icon-primary" id="btn-add-lezione" title="Nuova lezione">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="btn-lbl">Nuova lezione</span></button>
+          </div>
+        </div>
       </div>
 
       <div id="lez-elenco-view">
         <div class="floating-bulk-bar hidden" id="lezioni-bulk-bar">
           <span class="toolbar-info" id="lezioni-sel-count"></span>
-          <button class="btn-icon" id="btn-lezioni-select-all" title="Seleziona tutto">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-          </button>
-        <button class="btn-icon bulk-edit-btn hidden" id="btn-lezioni-modifica-bulk" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-          <button class="btn-icon" id="btn-lezioni-duplica-bulk" title="Duplica">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          </button>
-          <button class="btn-icon btn-icon-danger" id="btn-lezioni-elimina-bulk" title="Elimina selezionate">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          <button class="btn-icon has-label" id="btn-lezioni-select-all" title="Seleziona tutto">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-lezioni-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+          <button class="btn-icon has-label" id="btn-lezioni-duplica-bulk" title="Duplica">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="btn-lbl">Duplica</span></button>
+          <button class="btn-icon has-label btn-icon-danger" id="btn-lezioni-elimina-bulk" title="Elimina selezionate">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
         </div>
         <div class="panel table-panel">
           <div class="table-wrap" id="lezioni-wrap"></div>
@@ -890,40 +916,20 @@
           <div class="empty-icon">
             <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           </div>
-          <h3>Nessuna lezione</h3>
+          <h2>Nessuna lezione</h2>
           <p>Aggiungi una lezione con "+ Lezione" o importa un CSV.</p>
         </div>
       </div>
 
       <div id="lez-settimana-view" class="hidden">
         <div class="panel table-panel">
-          <div class="panel-toolbar-row">
-            <span class="cal-nav-label" id="lez-week-label"></span>
-            <button class="btn-ghost" id="lez-week-today">Oggi</button>
-            <button class="pager-arrow" id="lez-week-prev" title="Settimana precedente">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
-            <button class="pager-arrow" id="lez-week-next" title="Settimana successiva">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          </div>
-          <div class="table-wrap" id="lez-week-wrap"></div>
+                    <div class="table-wrap" id="lez-week-wrap"></div>
         </div>
       </div>
 
       <div id="lez-calendario-view" class="hidden">
         <div class="panel panel-month">
-          <div class="panel-toolbar-row">
-            <span class="cal-nav-label" id="lez-month-label"></span>
-            <button class="btn-ghost" id="lez-month-today">Oggi</button>
-            <button class="pager-arrow" id="lez-month-prev" title="Mese precedente">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
-            <button class="pager-arrow" id="lez-month-next" title="Mese successivo">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          </div>
-          <div class="cal-grid" id="lez-calendar-grid"></div>
+                    <div class="cal-grid" id="lez-calendar-grid"></div>
         </div>
       </div>
     </section>
@@ -932,24 +938,19 @@
     <section id="view-compiti" class="hidden">
       <div class="view-toolbar notion-toolbar">
         <span class="toolbar-info" id="compiti-count"></span>
-        <button class="btn-icon btn-raggruppa" data-rg="compiti" title="Raggruppa per classe">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-primary" id="btn-add-compito" title="Nuovo compito">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
+        <button class="btn-icon has-label btn-raggruppa" data-rg="compiti" title="Raggruppa per classe">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><span class="btn-lbl">Per classe</span></button>
+        <button class="btn-icon has-label btn-icon-primary" id="btn-add-compito" title="Nuovo compito">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="btn-lbl">Nuovo compito</span></button>
       </div>
       <div class="floating-bulk-bar hidden" id="compiti-bulk-bar">
         <span class="toolbar-info" id="compiti-sel-count"></span>
-        <button class="btn-icon" id="btn-compiti-select-all" title="Seleziona tutto">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-        </button>
-        <button class="btn-icon bulk-edit-btn hidden" id="btn-compiti-modifica-bulk" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-danger" id="btn-compiti-rimuovi-bulk" title="Rimuovi compiti selezionati">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-compiti-select-all" title="Seleziona tutto">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-compiti-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+        <button class="btn-icon has-label btn-icon-danger" id="btn-compiti-rimuovi-bulk" title="Rimuovi compiti selezionati">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Rimuovi i compiti</span></button>
       </div>
       <div class="panel table-panel">
         <div class="table-wrap" id="compiti-wrap"></div>
@@ -959,7 +960,7 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         </div>
-        <h3>Nessun compito</h3>
+        <h2>Nessun compito</h2>
         <p>I compiti si assegnano dalla scheda di una lezione (campo "Compiti").</p>
       </div>
     </section>
@@ -973,22 +974,18 @@
           <button class="seg-btn" data-tv="elenco">Elenco</button>
         </div>
         <span class="toolbar-info" id="todo-count"></span>
-        <button class="btn-icon btn-icon-primary" id="btn-add-todo" title="Nuovo to-do">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
+        <button class="btn-icon has-label btn-icon-primary" id="btn-add-todo" title="Nuovo to-do">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="btn-lbl">Nuovo to-do</span></button>
       </div>
 
         <div class="floating-bulk-bar hidden" id="todo-bulk-bar">
           <span class="toolbar-info" id="todo-sel-count"></span>
-          <button class="btn-icon" id="btn-todo-select-all" title="Seleziona tutto">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-          </button>
-        <button class="btn-icon bulk-edit-btn hidden" id="btn-todo-modifica-bulk" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-          <button class="btn-icon btn-icon-danger" id="btn-todo-elimina-bulk" title="Elimina selezionati">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          <button class="btn-icon has-label" id="btn-todo-select-all" title="Seleziona tutto">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-todo-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+          <button class="btn-icon has-label btn-icon-danger" id="btn-todo-elimina-bulk" title="Elimina selezionati">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
         </div>
 
       <div id="todo-kanban-view">
@@ -1010,25 +1007,31 @@
         <select class="vf-input" id="orario-config-select" style="max-width:260px"></select>
         <span class="toolbar-info" id="orario-info"></span>
         <button class="btn-ghost" id="btn-orario-sabato">Elimina il sabato</button>
-        <button class="btn-icon" id="btn-orario-config-edit" title="Modifica questo orario">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-danger" id="btn-orario-config-rm" title="Elimina questo orario">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-primary" id="btn-orario-config-add" title="Nuovo orario">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-orario-config-edit" title="Modifica questo orario">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica orario</span></button>
+        <button class="btn-icon has-label btn-icon-danger" id="btn-orario-config-rm" title="Elimina questo orario">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina orario</span></button>
+        <button class="btn-icon has-label btn-icon-primary" id="btn-orario-config-add" title="Nuovo orario">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="btn-lbl">Nuovo orario</span></button>
       </div>
       <div class="empty-state hidden" id="orario-empty">
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
         </div>
-        <h3>Nessun orario impostato</h3>
-        <p>Aggiungi un orario con "+" (dagli un titolo, e facoltativamente un periodo di validità) per iniziare a compilare la griglia.</p>
+        <h2>Nessun orario impostato</h2>
+        <p>Crea un orario con "Nuovo orario" (dagli un titolo, e facoltativamente un periodo di validità) per iniziare a compilare la griglia.</p>
       </div>
-      <div class="panel table-panel" id="orario-panel">
-        <div class="table-wrap" id="orario-wrap"></div>
+      <div class="split" id="orario-panel">
+        <div class="split-main table-panel">
+          <div class="table-wrap" id="orario-wrap"></div>
+        </div>
+        <aside class="split-side">
+          <section>
+            <h3 class="panel-title">Ore alla settimana</h3>
+            <div class="hours-list" id="orario-ore"></div>
+          </section>
+          <section><p class="stat-sub">Clic su una cella per modificarla, sul numero dell'ora per impostarne l'orario.</p></section>
+        </aside>
       </div>
     </section>
 
@@ -1040,12 +1043,10 @@
          restano nel modale compatto (icona matita), volutamente separati -->
     <section id="view-item-note" class="hidden">
       <div class="view-toolbar notion-toolbar">
-        <button class="btn-icon btn-back" id="note-back" title="Torna">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-        </button>
-        <button class="btn-icon" id="note-edit-props" title="Modifica dati">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
+        <button class="btn-icon has-label btn-back" id="note-back" title="Torna">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg><span class="btn-lbl">Indietro</span></button>
+        <button class="btn-icon has-label" id="note-edit-props" title="Modifica dati">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica dati</span></button>
       </div>
       <div class="panel note-page-panel">
         <div class="note-page-head">
@@ -1082,27 +1083,7 @@
             Elenco
           </button>
         </div>
-        <span class="toolbar-info hidden" id="eventi-count"></span>
-        <span class="toolbar-spacer"></span>
-        <button class="btn-icon btn-raggruppa" data-rg="eventi" id="btn-eventi-raggruppa" title="Raggruppa per classe">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-          </button>
-        <button class="btn-icon" id="btn-ricevimento" title="Orario di ricevimento">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-primary" id="btn-add-evento" title="Nuovo evento (anche: clic su un giorno)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
-      </div>
-      <div class="cal-legend cal-legend-row" id="cal-legend">
-        <button class="cal-legend-chip active" data-src="colloqui">Colloqui</button>
-        <button class="cal-legend-chip active" data-src="appuntamenti">Appuntamenti</button>
-        <button class="cal-legend-chip active" data-src="uscite">Uscite didattiche</button>
-      </div>
-
-      <div id="cal-settimana-view">
-        <div class="panel table-panel">
-          <div class="panel-toolbar-row">
+        <div class="tb-nav hidden" data-nav="settimana">
             <span class="cal-nav-label" id="cal-week-label"></span>
             <button class="btn-ghost" id="cal-week-today">Oggi</button>
             <button class="pager-arrow" id="cal-week-prev" title="Settimana precedente">
@@ -1112,13 +1093,7 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           </div>
-          <div class="table-wrap" id="cal-week-wrap"></div>
-        </div>
-      </div>
-
-      <div id="cal-mese-view" class="hidden">
-        <div class="panel panel-month">
-          <div class="panel-toolbar-row">
+        <div class="tb-nav hidden" data-nav="mese">
             <span class="cal-nav-label" id="cal-month-label"></span>
             <button class="btn-ghost" id="cal-month-today">Oggi</button>
             <button class="pager-arrow" id="cal-month-prev" title="Mese precedente">
@@ -1128,7 +1103,26 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           </div>
-          <div class="cal-grid" id="cal-calendar-grid"></div>
+        <span class="toolbar-info hidden" id="eventi-count"></span>
+        <span class="toolbar-spacer"></span>
+        <button class="btn-ghost btn-vacanze" data-view="vacanze" type="button" title="Periodi di chiusura della scuola">Vacanze</button>
+        <button class="btn-icon has-label btn-raggruppa" data-rg="eventi" id="btn-eventi-raggruppa" title="Raggruppa per classe">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><span class="btn-lbl">Per classe</span></button>
+        <button class="btn-icon has-label" id="btn-ricevimento" title="Orario di ricevimento">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span class="btn-lbl">Ricevimento</span></button>
+      </div>
+
+      <div class="split cal-split">
+      <div class="split-main">
+      <div id="cal-settimana-view">
+        <div class="panel table-panel">
+                    <div class="table-wrap" id="cal-week-wrap"></div>
+        </div>
+      </div>
+
+      <div id="cal-mese-view" class="hidden">
+        <div class="panel panel-month">
+                    <div class="cal-grid" id="cal-calendar-grid"></div>
         </div>
       </div>
 
@@ -1139,23 +1133,20 @@
       <div id="cal-elenco-view" class="hidden">
         <div class="floating-bulk-bar hidden" id="eventi-bulk-bar">
           <span class="toolbar-info" id="eventi-sel-count"></span>
-          <button class="btn-icon" id="btn-eventi-select-all" title="Seleziona tutto">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-          </button>
-          <button class="btn-icon bulk-edit-btn hidden" id="btn-eventi-modifica-bulk" title="Modifica">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-          </button>
-          <button class="btn-icon btn-icon-danger" id="btn-eventi-elimina-bulk" title="Elimina selezionati">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          <button class="btn-icon has-label" id="btn-eventi-select-all" title="Seleziona tutto">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+          <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-eventi-modifica-bulk" title="Modifica">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+          <button class="btn-icon has-label btn-icon-danger" id="btn-eventi-elimina-bulk" title="Elimina selezionati">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
         </div>
         <div class="panel table-panel">
           <div class="table-wrap" id="eventi-wrap"></div>
         </div>
         <div id="eventi-groups" class="hidden"></div>
         <div class="empty-state hidden" id="eventi-empty">
-          <h3>Nessun evento</h3>
-          <p>Aggiungi un colloquio, un appuntamento o un'uscita con "+", oppure riaccendi i tipi nella legenda.</p>
+          <h2>Nessun evento</h2>
+          <p>Aggiungine uno con "Nuovo evento", oppure riaccendi i tipi in "Cosa mostrare".</p>
         </div>
       </div>
 
@@ -1164,18 +1155,71 @@
           <div class="dash-list" id="cal-agenda-list"></div>
         </div>
       </div>
+      </div>
+      <aside class="split-side">
+        <section>
+          <h3 class="panel-title">Cosa mostrare</h3>
+          <div class="cal-legend" id="cal-legend">
+            <button class="cal-legend-chip active" type="button" data-src="colloqui"><i class="mk" data-mk="colloquio"></i>Colloqui</button>
+            <button class="cal-legend-chip active" type="button" data-src="appuntamenti"><i class="mk" data-mk="appuntamento"></i>Appuntamenti</button>
+            <button class="cal-legend-chip active" type="button" data-src="uscite"><i class="mk" data-mk="uscita"></i>Uscite didattiche</button>
+          </div>
+        </section>
+        <section id="cal-prossimi-sec">
+          <h3 class="panel-title">Prossimi eventi</h3>
+          <div class="dash-list" id="cal-prossimi"></div>
+        </section>
+        <section>
+          <p class="stat-sub">Un clic su un giorno apre un nuovo evento con la data già scritta.</p>
+        </section>
+      </aside>
+      </div>
+    </section>
+
+    <!-- Vacanze: periodi (da giorno a giorno) in cui la scuola è chiusa —
+         segnati in tutti i calendari, saltati nella generazione delle lezioni -->
+    <section id="view-vacanze" class="hidden">
+      <div class="view-toolbar notion-toolbar">
+        <button class="btn-ghost" data-view="calendario" type="button"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>Calendario</button>
+        <span class="toolbar-info" id="vacanze-count"></span>
+        <button class="btn-icon has-label btn-icon-primary" id="btn-add-vacanza" title="Nuovo periodo di chiusura">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="btn-lbl">Nuova vacanza</span></button>
+      </div>
+      <div class="year-strip" id="vacanze-strip"></div>
+      <div class="floating-bulk-bar hidden" id="vacanze-bulk-bar">
+        <span class="toolbar-info" id="vacanze-sel-count"></span>
+        <button class="btn-icon has-label" id="btn-vacanze-select-all" title="Seleziona tutto">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-vacanze-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+        <button class="btn-icon has-label btn-icon-danger" id="btn-vacanze-elimina-bulk" title="Elimina selezionati">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
+      </div>
+      <div class="panel table-panel">
+        <div class="table-wrap" id="vacanze-wrap"></div>
+      </div>
+      <div class="empty-state hidden" id="vacanze-empty">
+        <div class="empty-icon">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 1 9 9H3a9 9 0 0 1 9-9z"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M12 21a2 2 0 0 1-2-2"/></svg>
+        </div>
+        <h2>Nessuna vacanza</h2>
+        <p>Aggiungi con "Nuova vacanza" i periodi in cui la scuola è chiusa (es. vacanze di Natale): nei calendari una banda nera copre quei giorni.</p>
+      </div>
     </section>
 
     <!-- Report view -->
     <section id="view-report" class="hidden">
       <div class="view-toolbar notion-toolbar">
+        <div class="seg-toggle view-tabs" aria-label="Report">
+          <button class="seg-btn" data-view="report" type="button">Voti</button>
+          <button class="seg-btn" data-view="report-ore" type="button">Ore svolte</button>
+          <button class="seg-btn" data-view="report-os" type="button">Orali e scritti</button>
+        </div>
         <span class="toolbar-info" id="report-count"></span>
-        <button class="btn-icon" id="btn-report-csv" title="Scarica CSV">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
-        </button>
-        <button class="btn-icon" id="btn-report-pdf" title="Scarica PDF">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-report-csv" title="Scarica CSV">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg><span class="btn-lbl">Scarica CSV</span></button>
+        <button class="btn-icon has-label" id="btn-report-pdf" title="Scarica PDF">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="btn-lbl">Scarica PDF</span></button>
       </div>
       <div class="panel table-panel">
         <div class="table-wrap" id="report-wrap"></div>
@@ -1184,7 +1228,7 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg>
         </div>
-        <h3>Nessun voto con questi filtri</h3>
+        <h2>Nessun voto con questi filtri</h2>
         <p>Prova ad allargare i filtri (Anno, Istituto, Classe, Materia, Alunno, Periodo in alto).</p>
       </div>
     </section>
@@ -1193,11 +1237,18 @@
          svolti (rispetta i filtri Anno/Istituto/Classe/Periodo in alto) -->
     <section id="view-report-ore" class="hidden">
       <div class="view-toolbar notion-toolbar">
+        <div class="seg-toggle view-tabs" aria-label="Report">
+          <button class="seg-btn" data-view="report" type="button">Voti</button>
+          <button class="seg-btn" data-view="report-ore" type="button">Ore svolte</button>
+          <button class="seg-btn" data-view="report-os" type="button">Orali e scritti</button>
+        </div>
         <span class="toolbar-info" id="report-ore-count"></span>
-        <button class="btn-icon" id="btn-report-ore-pdf" title="Scarica PDF">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-report-ore-pdf" title="Scarica PDF">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="btn-lbl">Scarica PDF</span></button>
       </div>
+      <div class="split split-half">
+      <section class="split-main">
+      <h3 class="panel-title">Ore di lezione</h3>
       <div class="panel table-panel">
         <div class="table-wrap" id="report-ore-wrap"></div>
       </div>
@@ -1205,14 +1256,13 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
         </div>
-        <h3>Nessuna ora svolta</h3>
+        <h2>Nessuna ora svolta</h2>
         <p>Nessuna lezione con i filtri correnti (Anno, Istituto, Classe, Periodo in alto).</p>
       </div>
 
-      <div class="panel-head" style="margin-top:20px"><span class="panel-title">Appuntamenti e colloqui svolti</span></div>
-      <div class="view-toolbar notion-toolbar">
-        <span class="toolbar-info" id="report-ore-appt-count"></span>
-      </div>
+      </section>
+      <section class="split-main">
+      <div class="panel-head"><h3 class="panel-title">Appuntamenti e colloqui svolti</h3><span class="toolbar-info" id="report-ore-appt-count"></span></div>
       <div class="panel table-panel">
         <div class="table-wrap" id="report-ore-appt-wrap"></div>
       </div>
@@ -1220,8 +1270,10 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
         </div>
-        <h3>Nessun appuntamento o colloquio svolto</h3>
+        <h2>Nessun appuntamento o colloquio svolto</h2>
         <p>Nessun appuntamento o colloquio passato con i filtri correnti.</p>
+      </div>
+      </section>
       </div>
     </section>
 
@@ -1230,10 +1282,14 @@
          obbligatorie, selezionate nei filtri in alto) -->
     <section id="view-report-os" class="hidden">
       <div class="view-toolbar notion-toolbar">
+        <div class="seg-toggle view-tabs" aria-label="Report">
+          <button class="seg-btn" data-view="report" type="button">Voti</button>
+          <button class="seg-btn" data-view="report-ore" type="button">Ore svolte</button>
+          <button class="seg-btn" data-view="report-os" type="button">Orali e scritti</button>
+        </div>
         <span class="toolbar-info" id="report-os-count"></span>
-        <button class="btn-icon" id="btn-report-os-pdf" title="Scarica PDF">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-report-os-pdf" title="Scarica PDF">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="btn-lbl">Scarica PDF</span></button>
       </div>
       <p class="stat-sub hidden" id="report-os-message" style="padding:6px 2px 14px"></p>
       <div class="panel table-panel">
@@ -1248,9 +1304,8 @@
       <div class="view-toolbar notion-toolbar">
         <span class="toolbar-info" id="materiale-count"></span>
         <div class="tb-dropdown" id="dd-materiale-raggruppa">
-          <button class="btn-icon btn-raggruppa" data-rg="materiale" id="btn-materiale-raggruppa" title="Raggruppa">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-          </button>
+          <button class="btn-icon has-label btn-raggruppa" data-rg="materiale" id="btn-materiale-raggruppa" title="Raggruppa">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg><span class="btn-lbl">Raggruppa</span></button>
           <div class="tb-dropdown-menu hidden">
             <div class="tb-dropdown-title">Raggruppa per</div>
             <button class="tb-dropdown-item" data-rg-option="categoria">
@@ -1263,22 +1318,21 @@
             </button>
           </div>
         </div>
-        <button class="btn-icon btn-icon-primary" id="btn-add-materiale" title="Nuovo materiale">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
+        <button class="btn-icon has-label btn-icon-primary" id="btn-add-materiale" title="Nuovo materiale">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="btn-lbl">Nuovo materiale</span></button>
       </div>
       <div class="floating-bulk-bar hidden" id="materiale-bulk-bar">
         <span class="toolbar-info" id="materiale-sel-count"></span>
-        <button class="btn-icon" id="btn-materiale-select-all" title="Seleziona tutto">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg>
-        </button>
-        <button class="btn-icon bulk-edit-btn hidden" id="btn-materiale-modifica-bulk" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-danger" id="btn-materiale-elimina-bulk" title="Elimina selezionati">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
+        <button class="btn-icon has-label" id="btn-materiale-select-all" title="Seleziona tutto">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><polyline points="8 12 11 15 16 9"/></svg><span class="btn-lbl">Seleziona tutto</span></button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-materiale-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+        <button class="btn-icon has-label btn-icon-danger" id="btn-materiale-elimina-bulk" title="Elimina selezionati">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
       </div>
+      <div class="split split-list">
+      <aside class="split-side"><div class="cat-list" id="materiale-cats" role="group" aria-label="Categorie"></div></aside>
+      <div class="split-main">
       <div class="panel table-panel">
         <div class="table-wrap" id="materiale-wrap"></div>
       </div>
@@ -1287,8 +1341,10 @@
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
         </div>
-        <h3>Nessun materiale</h3>
+        <h2>Nessun materiale</h2>
         <p>Nessun elemento con questi filtri.</p>
+      </div>
+      </div>
       </div>
     </section>
 
@@ -1297,77 +1353,66 @@
     <section id="view-alunno-detail" class="hidden">
       <div class="floating-bulk-bar hidden" id="ad-grades-bulk-bar">
         <span class="toolbar-info" id="ad-grades-sel-count"></span>
-        <button class="btn-icon bulk-edit-btn hidden" id="btn-ad-grades-modifica-bulk" title="Modifica">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-        <button class="btn-icon btn-icon-danger" id="btn-ad-grades-elimina-bulk" title="Elimina selezionati">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
+        <button class="btn-icon has-label bulk-edit-btn hidden" id="btn-ad-grades-modifica-bulk" title="Modifica">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+        <button class="btn-icon has-label btn-icon-danger" id="btn-ad-grades-elimina-bulk" title="Elimina selezionati">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
       </div>
       <div class="empty-state hidden" id="ad-empty">
         <div class="empty-icon">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
         </div>
-        <h3>Nessun alunno</h3>
+        <h2>Nessun alunno</h2>
         <p>Non ci sono alunni con i filtri correnti, oppure la rubrica è vuota.</p>
       </div>
       <div id="ad-content">
-      <div class="view-toolbar notion-toolbar">
-        <button class="btn-icon btn-back" id="ad-back" title="Torna">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-        </button>
-      </div>
-      <div class="panel ad-header-panel">
-        <div class="ad-header-top">
+        <div class="view-toolbar">
+          <button class="btn-icon has-label btn-back" id="ad-back" title="Torna">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg><span class="btn-lbl">Indietro</span></button>
+          <div class="tb-more">
+          <button class="btn-ghost tb-more-btn" type="button" aria-expanded="false">Azioni</button>
+          <div class="tb-more-items">
+          <div class="bm-actions" id="ad-bm-actions"></div>
+          <button class="btn-icon has-label" id="btn-edit-student" title="Modifica anagrafica">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span class="btn-lbl">Modifica</span></button>
+          <button class="btn-icon has-label" id="btn-del-student" title="Elimina alunno">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span class="btn-lbl">Elimina</span></button>
+          </div>
+        </div>
+          <button class="btn-ghost" id="btn-add-grade">Nuovo voto</button>
+        </div>
+        <header class="rec-head">
           <div class="ad-avatar" id="ad-avatar"></div>
-          <div class="ad-header-info">
-            <h2 class="modal-title" id="modal-title"></h2>
+          <div class="rec-id">
+            <h2 class="rec-title" id="modal-title"></h2>
             <div class="modal-meta">
               <span class="modal-subject" id="modal-classe"></span>
               <span class="modal-topic" id="modal-media"></span>
               <span class="profilo-badge hidden" id="modal-profilo"></span>
             </div>
           </div>
-          <div class="modal-actions">
-            <button class="btn-icon" id="btn-edit-student" title="Modifica anagrafica">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            </button>
-            <button class="btn-icon" id="btn-del-student" title="Elimina alunno">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-            </button>
-          </div>
-        </div>
-        <div class="ad-header-bottom">
-          <div class="year-tabs" id="ad-year-tabs"></div>
           <div class="bm-header-summary" id="ad-bm-summary"></div>
-          <div class="ad-header-right">
-            <div class="bm-actions" id="ad-bm-actions"></div>
-            <button class="btn-primary" id="btn-add-grade">+ Voto</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel table-panel" style="margin-top:16px">
-        <div class="panel-head" style="padding:12px 12px 0"><span class="panel-title">Riepilogo votazioni</span></div>
-        <div class="table-wrap" id="ad-summary-wrap"></div>
-      </div>
-
-      <div class="chart-grid" style="margin-top:16px">
-        <div class="panel panel-wide">
-          <div class="panel-head"><span class="panel-title">Andamento nel tempo</span></div>
+          <div class="year-tabs" id="ad-year-tabs"></div>
+        </header>
+        <section class="field-sec">
+          <div class="panel-head"><h3 class="panel-title">Tutti i voti, in ordine di data</h3><span class="stat-sub" id="ad-field-note"></span></div>
           <div class="chart-box"><canvas id="chart-student"></canvas></div>
+        </section>
+        <div class="split">
+          <section class="split-main">
+            <div class="grades-wrap" id="grades-wrap"></div>
+          </section>
+          <aside class="split-side">
+            <section>
+              <h3 class="panel-title">Media per materia</h3>
+              <div class="table-wrap" id="ad-summary-wrap"></div>
+            </section>
+            <section>
+              <h3 class="panel-title">Distribuzione dei voti</h3>
+              <div class="chart-box chart-box-sm"><canvas id="chart-student-dist"></canvas></div>
+            </section>
+          </aside>
         </div>
-        <div class="panel">
-          <div class="panel-head"><span class="panel-title">Media per materia</span></div>
-          <div class="chart-box chart-box-sm"><canvas id="chart-student-materie"></canvas></div>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><span class="panel-title">Distribuzione voti</span></div>
-          <div class="chart-box chart-box-sm"><canvas id="chart-student-dist"></canvas></div>
-        </div>
-      </div>
-
-      <div class="grades-wrap" id="grades-wrap" style="margin-top:18px"></div>
       </div>
     </section>
 
@@ -1376,26 +1421,29 @@
 
 <!-- ── Bottom nav (mobile) ─────────────────────────────────────── -->
 <nav class="bottom-nav" id="bottom-nav">
-  <div class="bnav-item active" data-view="dashboard">
+  <!-- Dal telefono si guarda soprattutto cosa c'è oggi: Lezioni al posto di
+       Report (che resta nel menu laterale). <button>, non <div>: raggiungibili
+       e attivabili anche da tastiera -->
+  <button type="button" class="bnav-item active" data-view="dashboard">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
-    Dashboard
-  </div>
-  <div class="bnav-item" data-view="alunni">
+    Oggi
+  </button>
+  <button type="button" class="bnav-item" data-view="lezioni">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+    Lezioni
+  </button>
+  <button type="button" class="bnav-item" data-view="alunni">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
     Alunni
-  </div>
-  <div class="bnav-item" data-view="classi">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+  </button>
+  <button type="button" class="bnav-item" data-view="classi">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="M7 21l5-5 5 5"/></svg>
     Classi
-  </div>
-  <div class="bnav-item" data-view="voti">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+  </button>
+  <button type="button" class="bnav-item" data-view="voti">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
     Voti
-  </div>
-  <div class="bnav-item" data-view="report">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="9" y1="11" x2="12" y2="11"/></svg>
-    Report
-  </div>
+  </button>
 </nav>
 
 <!-- Datalist condiviso per l'input Voto (scrivibile + a tendina) -->
@@ -1631,6 +1679,22 @@
 </div>
 
 <!-- ── Modal to-do (nuovo/modifica) ──────────────────────────────────── -->
+<div class="modal-overlay hidden" id="vacanza-overlay">
+  <div class="modal-box modal-box-sm">
+    <div class="modal-header">
+      <h2 class="modal-title" id="vacanza-title">Nuova vacanza</h2>
+      <button class="btn-icon modal-close" id="vacanza-close" aria-label="Chiudi">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div id="vacanza-body"></div>
+    <div class="form-foot">
+      <button class="btn-ghost" id="vacanza-cancel" type="button">Annulla</button>
+      <button class="btn-primary" id="vacanza-save" type="button">Salva</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay hidden" id="todo-overlay">
   <div class="modal-box modal-box-sm">
     <div class="modal-header">

@@ -102,6 +102,7 @@ const DB = (() => {
   let _appuntamenti = {}; // anno → [ {id, tipo, data, ora, oraFine, modalita, classe, oggetto, note}, … ] — collegi/consigli/incontri
   let _uscite = {};      // anno → [ {id, titolo, data, oraInizio, oraFine, classe}, … ] — uscite didattiche
   let _todos = [];      // [ {id, titolo, descrizione, stato, scadenza}, … ] — to-do, globale (non per anno)
+  let _vacanze = [];    // [ {id, da, a, descrizione}, … ] — chiusure della scuola (date ISO, estremi inclusi), globale
   // Materiale: la libreria base (MATERIALE_LIST, in materiale-data.js) è
   // statica, importata una tantum dall'indice del Drive. Le modifiche
   // dell'utente vivono qui come overlay, per non dover riscrivere il file
@@ -223,13 +224,14 @@ const DB = (() => {
       _appuntamenti = p.appuntamenti || {};
       _uscite = p.uscite || {};
       _todos = p.todos || [];
+      _vacanze = p.vacanze || [];
       _materialeUser = p.materialeUser || { added: [], edited: {}, deleted: [] };
       _versions = p.versions || {};
       return true;
     } catch { return false; }
   }
   function _cacheSave() {
-    try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ students: _cache, loaded: _loaded, classiMeta: _classiMeta, coordinamento: _coordinamento, progettazione: _progettazione, orario: _orario, lezioni: _lezioni, rubriche: _rubriche, colloqui: _colloqui, appuntamenti: _appuntamenti, uscite: _uscite, todos: _todos, materialeUser: _materialeUser, versions: _versions })); } catch {}
+    try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ students: _cache, loaded: _loaded, classiMeta: _classiMeta, coordinamento: _coordinamento, progettazione: _progettazione, orario: _orario, lezioni: _lezioni, rubriche: _rubriche, colloqui: _colloqui, appuntamenti: _appuntamenti, uscite: _uscite, todos: _todos, vacanze: _vacanze, materialeUser: _materialeUser, versions: _versions })); } catch {}
   }
   function _cacheDrop() {
     try { sessionStorage.removeItem(CACHE_KEY); } catch {}
@@ -392,6 +394,9 @@ const DB = (() => {
     const todosDoc = snap.docs.find(d => d.id === 'todos');
     _todos = todosDoc ? JSON.parse(todosDoc.data().json) : [];
 
+    const vacanzeDoc = snap.docs.find(d => d.id === 'vacanze');
+    _vacanze = vacanzeDoc ? JSON.parse(vacanzeDoc.data().json) : [];
+
     const materialeUserDoc = snap.docs.find(d => d.id === 'materiale-user');
     _materialeUser = materialeUserDoc ? JSON.parse(materialeUserDoc.data().json) : { added: [], edited: {}, deleted: [] };
 
@@ -421,11 +426,25 @@ const DB = (() => {
     return [...new Set(Object.values(_classiMeta).map(v => v.istituto).filter(Boolean))].sort();
   }
 
-  async function setClasseMeta(anno, classe, { istituto, indirizzo, materie }) {
+  // Colori scelti a mano in quell'anno: { classe: '#rrggbb' }. Le classi senza
+  // colore scelto non compaiono (lo assegna l'app, vedi coloreClasse).
+  function coloriScelti(anno) {
+    const out = {};
+    Object.entries(_classiMeta).forEach(([k, v]) => {
+      const i = k.indexOf('|');
+      if (k.slice(0, i) === anno && v.colore) out[k.slice(i + 1)] = v.colore;
+    });
+    return out;
+  }
+
+  // `colore` non indicato (es. import dei voti) = resta quello già scelto;
+  // stringa vuota = torna automatico
+  async function setClasseMeta(anno, classe, { istituto, indirizzo, materie, colore }) {
     if (!_cache) await all();
     const key = classeMetaKey(anno, classe);
-    const hasContent = (istituto && istituto.trim()) || (indirizzo && indirizzo.trim()) || (materie && materie.length);
-    if (hasContent) _classiMeta[key] = { istituto: istituto || '', indirizzo: indirizzo || '', materie: materie || [] };
+    const col = colore === undefined ? (_classiMeta[key]?.colore || '') : colore;
+    const hasContent = (istituto && istituto.trim()) || (indirizzo && indirizzo.trim()) || (materie && materie.length) || col;
+    if (hasContent) _classiMeta[key] = { istituto: istituto || '', indirizzo: indirizzo || '', materie: materie || [], ...(col ? { colore: col } : {}) };
     else delete _classiMeta[key];
     await _putPack('classi-meta', JSON.stringify(_classiMeta));
     _cacheDrop();
@@ -471,13 +490,22 @@ const DB = (() => {
 
   // Sposta i metadati di classe da una coppia (anno,classe) a un'altra, se la
   // destinazione non ha ancora nulla impostato (usato dalla promozione: porta
-  // avanti istituto/indirizzo, lascia le materie da riconfigurare)
+  // avanti istituto/indirizzo, lascia le materie da riconfigurare). Il colore
+  // scelto segue gli alunni, se la destinazione non ne ha già uno e se in
+  // quell'anno nessun'altra classe ha scelto lo stesso.
   function _carryClasseMeta(fromAnno, fromClasse, toAnno, toClasse) {
     const from = getClasseMeta(fromAnno, fromClasse);
     const toKey = classeMetaKey(toAnno, toClasse);
-    if (_classiMeta[toKey]) return; // già configurata, non sovrascrivere
-    if (from.istituto || from.indirizzo) {
-      _classiMeta[toKey] = { istituto: from.istituto, indirizzo: from.indirizzo, materie: [] };
+    const to = _classiMeta[toKey];
+    const usato = Object.entries(coloriScelti(toAnno)).some(([c, col]) => c !== toClasse && col === from.colore);
+    const colore = to?.colore || (from.colore && !usato ? from.colore : '');
+    const giaConfigurata = to && (to.istituto || to.indirizzo || (to.materie || []).length);
+    if (giaConfigurata) { // istituto, indirizzo e materie non si sovrascrivono
+      if (colore) to.colore = colore;
+      return;
+    }
+    if (from.istituto || from.indirizzo || colore) {
+      _classiMeta[toKey] = { istituto: from.istituto, indirizzo: from.indirizzo, materie: [], ...(colore ? { colore } : {}) };
     }
   }
 
@@ -672,6 +700,15 @@ const DB = (() => {
   }
 
   // ── To-do (elenco globale, non legato all'anno scolastico) ─────────
+  // ── Vacanze: periodi di chiusura della scuola (elenco globale) ─────
+  function getVacanze() { return _vacanze; }
+  async function saveVacanze(list) {
+    if (!_cache) await all();
+    _vacanze = list;
+    await _putPack('vacanze', JSON.stringify(_vacanze));
+    _cacheDrop();
+  }
+
   function getTodos() { return _todos; }
   async function saveTodos(list) {
     if (!_cache) await all();
@@ -1040,7 +1077,7 @@ const DB = (() => {
     const data = await all();
     return JSON.stringify({
       app: APP, exportedAt: new Date().toISOString(),
-      students: data, orario: _orario, lezioni: _lezioni, rubriche: _rubriche, colloqui: _colloqui, appuntamenti: _appuntamenti, uscite: _uscite, todos: _todos,
+      students: data, orario: _orario, lezioni: _lezioni, rubriche: _rubriche, colloqui: _colloqui, appuntamenti: _appuntamenti, uscite: _uscite, todos: _todos, vacanze: _vacanze,
       materialeUser: _materialeUser, coordinamento: _coordinamento, progettazione: _progettazione,
       classiMeta: _classiMeta,
     }, null, 2);
@@ -1121,7 +1158,7 @@ const DB = (() => {
     perAnno(_uscite, uscDocId);
     Object.assign(docs, {
       'classi-meta': _classiMeta, coordinamento: _coordinamento, progettazione: _progettazione,
-      orario: _orario, rubriche: _rubriche, todos: _todos, 'materiale-user': _materialeUser,
+      orario: _orario, rubriche: _rubriche, todos: _todos, vacanze: _vacanze, 'materiale-user': _materialeUser,
     });
     for (const [id, value] of Object.entries(docs)) {
       const json = JSON.stringify(value);
@@ -1154,6 +1191,7 @@ const DB = (() => {
     _appuntamenti = b.appuntamenti || {};
     _uscite = b.uscite || {};
     _todos = b.todos || [];
+    _vacanze = b.vacanze || [];
     _materialeUser = b.materialeUser || { added: [], edited: {}, deleted: [] };
     _coordinamento = b.coordinamento || {};
     _progettazione = b.progettazione || {};
@@ -1196,6 +1234,8 @@ const DB = (() => {
       await _putPack('rubriche', JSON.stringify(_rubriche));
     if (_mergeById(_todos, b.todos))
       await _putPack('todos', JSON.stringify(_todos));
+    if (_mergeById(_vacanze, b.vacanze))
+      await _putPack('vacanze', JSON.stringify(_vacanze));
 
     if (b.materialeUser) {
       // "deleted" del backup NON viene unito: nasconderebbe elementi oggi visibili
@@ -1267,7 +1307,7 @@ const DB = (() => {
     all, reload, get, put, putMany, remove, clear, uid,
     newStudent, enroll, addGrade, removeGrade, editGrade, addBonusMalus, removeBonusMalus,
     currentAnno, classeCorrente,
-    getClasseMeta, materieOf, indirizzoOf, istitutoOf, materieMapAll, allIstituti, setClasseMeta,
+    getClasseMeta, materieOf, indirizzoOf, istitutoOf, materieMapAll, allIstituti, coloriScelti, setClasseMeta,
     getCoordinamento, saveCoordinamento,
     getProgettazione, saveProgettazione,
     deleteClasse, promuoviClasse,
@@ -1280,6 +1320,7 @@ const DB = (() => {
     getAppuntamenti, getAppuntamentiAnni, addAppuntamento, updateAppuntamento, removeAppuntamento,
     getUscite, getUsciteAnni, addUscita, updateUscita, removeUscita,
     getTodos, saveTodos,
+    getVacanze, saveVacanze,
     getMaterialeUser, saveMaterialeUser,
     exportJSON, importJSON,
   };

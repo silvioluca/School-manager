@@ -20,6 +20,7 @@ const state = {
   compitiSelected: new Set(), // chiavi "anno|id" selezionate nella sezione compiti
   besSelected: new Set(),  // id alunno selezionati nell'elenco BES
   eventiSelected: new Set(), // chiavi "tipo|anno|id" selezionate nell'Elenco del Calendario
+  vacanzeSelected: new Set(), // id dei periodi di vacanza selezionati
   rubricheSelected: new Set(), // id rubrica selezionati nell'elenco rubriche
   todoSelected: new Set(), // id to-do selezionati nell'elenco
   bmSelected: new Set(),   // id alunno selezionati in Bonus/Malus
@@ -29,9 +30,14 @@ const state = {
   reportAlunno: 'all',     // filtro alunno nella sezione Report
   filtroDa: '',            // filtro periodo-da (YYYY-MM-DD, '' = nessun limite): Voti, Lezioni, Compiti, Report
   filtroA: '',             // filtro periodo-a
-  vfSelectedKey: null,     // chiave (Descrizione+Data+Classe+Materia) della verifica scelta in "Verifiche"; null = modalità nuova verifica
+  vfSelectedKey: null,     // chiave (anno, classe, materia, descrizione) della verifica scelta in "Verifiche"; null = modalità nuova verifica
   registroMateria: 'all',  // filtro materia nel Registro voti (Scheda classe)
   registroTipo: 'all',     // filtro tipologia nel Registro voti (Scheda classe)
+  votiView: 'prove',       // 'prove' (una sezione per prova) | 'elenco'
+  materialeCat: null,      // categoria scelta nell'indice di Materiale (null = tutte)
+  registroFocus: null,     // colonna in primo piano nel Registro voti (chiave della prova)
+  lezDay: null,            // giorno mostrato nella settimana sul telefono (YYYY-MM-DD)
+  progView: 'colonne',     // 'colonne' | 'elenco' (Progettazione)
   lezView: 'settimana',       // 'elenco' | 'settimana' | 'calendario'
   besView: 'schede',       // 'schede' | 'elenco'
   rubricheView: 'schede',  // 'schede' | 'elenco'
@@ -42,7 +48,7 @@ const state = {
   lezRefDate: null,        // data di riferimento (YYYY-MM-DD) per le viste settimana/calendario
   orarioConfigId: null,    // id dell'orario mostrato/modificato nella vista Orario (più orario per anno)
   raggruppa: {             // "Raggruppa" per vista: booleano (solo classe) ovunque
-    voti: false, alunni: false, bes: false, compiti: false, eventi: false,
+    voti: false, alunni: true, bes: false, compiti: false, eventi: false,
     // eccetto lezioni (prototipo Notion): null oppure 'classe'|'materia'|'giorno'|'ora'
     lezioni: null,
     // Materiale: null oppure 'categoria'|'argomento'
@@ -53,7 +59,7 @@ const state = {
     alunni: { key: 'nome', dir: 1 },
     classi: { key: 'anno', dir: -1 },
     voti: { key: 'data', dir: -1 },
-    report: { key: 'data', dir: -1 },
+    report: { key: 'alunno', dir: 1 },
     summary: { key: 'materia', dir: 1 },
     lezioni: { key: 'data', dir: -1 },
     compiti: { key: 'scadenza', dir: 1 },
@@ -63,21 +69,17 @@ const state = {
 };
 
 const charts = {};       // istanze Chart.js per distruzione/ricreazione
-const ALL_VIEWS = ['dashboard', 'alunni', 'bes', 'classi', 'voti', 'verifiche', 'rubriche', 'bonusmalus', 'lezioni', 'compiti', 'todo', 'orario', 'calendario', 'report', 'report-ore', 'report-os', 'materiale', 'alunno-detail', 'classe-detail', 'coordinamento', 'progettazione', 'item-note'];
+const ALL_VIEWS = ['dashboard', 'alunni', 'bes', 'classi', 'voti', 'verifiche', 'rubriche', 'bonusmalus', 'lezioni', 'compiti', 'todo', 'orario', 'calendario', 'vacanze', 'report', 'report-ore', 'report-os', 'materiale', 'alunno-detail', 'classe-detail', 'coordinamento', 'progettazione', 'item-note'];
 const VIEW_TITLES = {
-  dashboard: 'Dashboard', alunni: 'Elenco alunni', classi: 'Elenco classi', voti: 'Elenco voti', lezioni: 'Lezioni', compiti: 'Compiti', orario: 'Orario', report: 'Report voti',
-  'alunno-detail': 'Scheda alunno', 'classe-detail': 'Scheda classe', verifiche: 'Verifiche', rubriche: 'Rubriche valutative', bonusmalus: 'Bonus/Malus',
-  bes: 'BES', colloqui: 'Colloqui', appuntamenti: 'Appuntamenti', uscite: 'Uscite didattiche', calendario: 'Calendario', todo: 'To-do', 'item-note': 'Nota', 'report-ore': 'Report ore',
-  'report-os': 'Report orali/scritti', materiale: 'Materiale', coordinamento: 'Coordinamento', progettazione: 'Progettazione',
+  dashboard: 'Oggi', alunni: 'Alunni', classi: 'Classi', voti: 'Voti', lezioni: 'Lezioni', compiti: 'Compiti', orario: 'Orario', report: 'Report',
+  'alunno-detail': 'Scheda alunno', 'classe-detail': 'Scheda classe', verifiche: 'Verifiche', rubriche: 'Rubriche', bonusmalus: 'Bonus e malus',
+  bes: 'BES', colloqui: 'Colloqui', appuntamenti: 'Appuntamenti', uscite: 'Uscite didattiche', calendario: 'Calendario', vacanze: 'Vacanze', todo: 'To-do', 'item-note': 'Nota', 'report-ore': 'Report',
+  'report-os': 'Report', materiale: 'Materiale', coordinamento: 'Coordinamento', progettazione: 'Progettazione',
 };
 // Tipi di appuntamento istituzionale (collegi/consigli/incontri, anche pomeridiani o online)
 const TIPI_APPUNTAMENTO = {
   collegio: 'Collegio docenti', consiglio: 'Consiglio di classe', dipartimento: 'Dipartimento',
   glo: 'GLO', incontro: 'Incontro',
-};
-// Colore della pill Tipo nell'elenco Appuntamenti
-const TIPI_APPUNTAMENTO_COLORS = {
-  collegio: '#5b9bff', consiglio: '#e67e22', dipartimento: '#9b59b6', glo: '#e84393', incontro: '#16a085',
 };
 // Stati del kanban To-do, nell'ordine in cui compaiono le colonne
 const TODO_STATI = [
@@ -290,41 +292,63 @@ const INDIRIZZI_MINISTERIALI = {
 };
 
 // ── Tema ────────────────────────────────────────────────────────────
-const savedTheme = localStorage.getItem('sm-theme') || 'dark';
-if (savedTheme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+let savedTheme = 'light';
+try { savedTheme = localStorage.getItem('sm-theme') || 'light'; } catch {}
+document.documentElement.setAttribute('data-theme', savedTheme === 'dark' ? 'dark' : 'light');
 
+// Il pulsante dice a quale tema si passa
+function syncThemeLabel() {
+  document.querySelector('#theme-toggle .sb-act-t').textContent =
+    document.documentElement.getAttribute('data-theme') === 'dark' ? 'Tema chiaro' : 'Tema scuro';
+}
+syncThemeLabel();
 document.getElementById('theme-toggle').addEventListener('click', () => {
   const isLight = document.documentElement.getAttribute('data-theme') === 'light';
   document.documentElement.setAttribute('data-theme', isLight ? 'dark' : 'light');
   localStorage.setItem('sm-theme', isLight ? 'dark' : 'light');
+  syncThemeLabel();
   if (state.view === 'alunno-detail') { renderStudentChart(); renderStudentExtraCharts(); }
   if (state.view === 'classe-detail') {
     const t = classeDetailTarget();
     if (t.mode !== 'ambiguous') renderClasseCharts(t);
   }
   if (state.view === 'dashboard') renderDashboard();
+  if (state.view === 'verifiche' && state.vfSelectedKey && verificaAnalisiGroup) renderVerificaAnalisi(verificaAnalisiGroup);
 });
 
 // ── Sidebar / navigazione ───────────────────────────────────────────
+// Su telefono e tablet la barra laterale è a scomparsa; su desktop è fissa
+// (lo decide il CSS): qui si tiene allineato solo aria-expanded del menu
+const sidebarObserver = new MutationObserver(() => {
+  document.getElementById('hamburger').setAttribute('aria-expanded', document.body.classList.contains('sidebar-open'));
+});
+sidebarObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 document.getElementById('hamburger').addEventListener('click', () => {
   document.body.classList.toggle('sidebar-open');
 });
 document.getElementById('sidebar-backdrop').addEventListener('click', () => {
   document.body.classList.remove('sidebar-open');
 });
+// "+ Nuovo evento" (intestazione di pagina e barra in alto su telefono)
+document.getElementById('btn-new-event').addEventListener('click', () => openNuovoEventoGenerale());
+// Telefono: apre/chiude la riga dei filtri
+document.getElementById('filters-toggle').addEventListener('click', () => {
+  const bar = document.getElementById('filters-bar');
+  const open = bar.classList.toggle('filters-open');
+  document.getElementById('filters-toggle').setAttribute('aria-expanded', open);
+});
+document.getElementById('btn-new-event-m').addEventListener('click', () => openNuovoEventoGenerale());
 
 function setView(v) {
   state.view = v;
   document.querySelectorAll('[data-view]').forEach(b =>
-    b.classList.toggle('active', b.dataset.view === v));
+    b.classList.toggle('active', b.dataset.view === v || (b.dataset.also || '').split(' ').includes(v)));
   // Espande automaticamente il gruppo sidebar che contiene la view appena
   // attivata (anche da navigazione programmatica, es. "torna a Classi"),
   // senza richiudere gli altri gruppi eventualmente aperti dall'utente.
-  document.querySelectorAll('.subject-group').forEach(g => {
-    const hasActive = !!g.querySelector(`[data-view="${v}"]`);
-    if (hasActive) g.classList.add('open');
-    g.classList.toggle('has-active', hasActive);
-  });
+  // Non tocca la preferenza salvata: al prossimo avvio torna com'era.
+  const activeGroup = document.querySelector('#sidebar .subject-btn.active')?.closest('.sb-group');
+  if (activeGroup) setGroupFolded(activeGroup, false);
   // su tablet/mobile la sidebar è in overlay: chiudila dopo la scelta
   if (window.innerWidth <= 1024) document.body.classList.remove('sidebar-open');
   renderView();
@@ -340,8 +364,130 @@ document.querySelectorAll('[data-view]').forEach(btn =>
     }
     setView(btn.dataset.view);
   }));
-document.querySelectorAll('.subject-group-toggle').forEach(btn =>
-  btn.addEventListener('click', () => btn.closest('.subject-group').classList.toggle('open')));
+
+// ── Vai a ───────────────────────────────────────────────────────────
+// Un campo per raggiungere qualsiasi pagina, classe o alunno (Ctrl+K). Il
+// fuoco resta sempre nel campo: frecce per scegliere, Invio per aprire.
+const GOTO_EXTRA = [['vacanze', 'Vacanze'], ['report-ore', 'Report, ore svolte'], ['report-os', 'Report, orali e scritti']];
+let gotoItems = [], gotoShown = [], gotoSel = 0, gotoPrevFocus = null;
+const gotoNorm = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function gotoBuild() {
+  const pagine = [...document.querySelectorAll('#sidebar [data-view]')]
+    .map(b => [b.dataset.view, b.querySelector('.sb-label-text').textContent.trim()]).concat(GOTO_EXTRA)
+    .map(([v, nome]) => ({ nome, tipo: 'Pagina', vai: () => setView(v) }));
+  const anno = state.year !== 'all' ? state.year : DB.currentAnno();
+  const classi = allClasses(state.students, anno, 'all').map(c => ({
+    nome: c, tipo: `Classe, ${anno}`, classe: c,
+    vai: () => { state.year = anno; state.istituto = 'all'; state.klass = c; buildFilterBar(); setView('classe-detail'); },
+  }));
+  const alunni = [...state.students].sort((a, b) => `${a.cognome} ${a.nome}`.localeCompare(`${b.cognome} ${b.nome}`))
+    .map(st => ({ nome: `${st.cognome} ${st.nome}`, tipo: ['Alunno', classeOf(st, anno)].filter(Boolean).join(', '), vai: () => openStudent(st.id) }));
+  return [...pagine, ...classi, ...alunni].map(it => ({ ...it, testo: gotoNorm(it.nome) }));
+}
+function gotoRender() {
+  const words = gotoNorm(document.getElementById('goto-input').value).split(/\s+/).filter(Boolean);
+  // Prima chi comincia con quello che si è scritto
+  const punti = it => words.length && it.testo.startsWith(words[0]) ? 0 : 1;
+  gotoShown = gotoItems.filter(it => words.every(w => it.testo.includes(w))).sort((a, b) => punti(a) - punti(b)).slice(0, 10);
+  gotoSel = Math.min(gotoSel, Math.max(0, gotoShown.length - 1));
+  const list = document.getElementById('goto-list');
+  list.innerHTML = gotoShown.map((it, i) => `
+    <li class="goto-item" id="goto-opt-${i}" role="option" aria-selected="${i === gotoSel}" data-i="${i}">
+      <span class="goto-name">${it.classe ? classeChipHtml(it.nome) : escHtml(it.nome)}</span><span class="goto-kind">${escHtml(it.tipo)}</span>
+    </li>`).join('') || '<li class="goto-empty">Nessuna pagina, classe o alunno con questo nome.</li>';
+  const inp = document.getElementById('goto-input');
+  if (gotoShown.length) inp.setAttribute('aria-activedescendant', `goto-opt-${gotoSel}`);
+  else inp.removeAttribute('aria-activedescendant');
+  list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+function openGoto() {
+  if (document.querySelector('.dlg-overlay, .modal-overlay:not(.hidden)')) return;
+  gotoPrevFocus = document.activeElement;
+  gotoItems = gotoBuild();
+  gotoSel = 0;
+  document.body.classList.remove('sidebar-open');
+  const inp = document.getElementById('goto-input');
+  inp.value = '';
+  document.getElementById('goto-overlay').classList.remove('hidden');
+  gotoRender();
+  inp.focus();
+}
+function closeGoto(restore = true) {
+  document.getElementById('goto-overlay').classList.add('hidden');
+  if (restore && gotoPrevFocus && document.contains(gotoPrevFocus)) gotoPrevFocus.focus({ preventScroll: true });
+}
+function gotoPick(i) {
+  const it = gotoShown[i];
+  if (!it) return;
+  closeGoto(false);
+  it.vai();
+}
+document.getElementById('btn-goto').addEventListener('click', openGoto);
+document.getElementById('goto-input').addEventListener('input', () => { gotoSel = 0; gotoRender(); });
+document.getElementById('goto-input').addEventListener('keydown', e => {
+  const n = gotoShown.length;
+  if (e.key === 'ArrowDown' && n) { e.preventDefault(); gotoSel = (gotoSel + 1) % n; gotoRender(); }
+  else if (e.key === 'ArrowUp' && n) { e.preventDefault(); gotoSel = (gotoSel - 1 + n) % n; gotoRender(); }
+  else if (e.key === 'Enter') { e.preventDefault(); gotoPick(gotoSel); }
+  else if (e.key === 'Tab') e.preventDefault();
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeGoto(); }
+});
+// mousedown e non click: così il campo non perde il fuoco prima della scelta
+document.getElementById('goto-list').addEventListener('mousedown', e => {
+  e.preventDefault();
+  const li = e.target.closest('[data-i]');
+  if (li) gotoPick(+li.dataset.i);
+});
+document.getElementById('goto-overlay').addEventListener('mousedown', e => {
+  if (e.target.id === 'goto-overlay') { e.preventDefault(); closeGoto(); }
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (document.getElementById('goto-overlay').classList.contains('hidden')) openGoto(); else closeGoto();
+  }
+});
+
+// ── Navbar richiudibile ─────────────────────────────────────────────
+// La freccia accanto a "Scuola Manager" chiude e riapre il menu (solo desktop,
+// lo decide il CSS con .nav-mini su <html>, applicata già in <head>). Da chiuso
+// resta solo la testata con il nome, nello stesso punto: niente icone. Ogni
+// gruppo, poi, si apre e chiude da solo. Le due scelte restano nel browser.
+const NAV_MINI_KEY = 'sm-nav-mini';
+const NAV_FOLDED_KEY = 'sm-nav-folded';
+function navSave(key, value) { try { localStorage.setItem(key, value); } catch {} }
+
+function setNavMini(mini) {
+  document.documentElement.classList.toggle('nav-mini', mini);
+  const btn = document.getElementById('sb-toggle');
+  btn.setAttribute('aria-expanded', String(!mini));
+  btn.setAttribute('aria-label', mini ? 'Apri il menu' : 'Chiudi il menu');
+  btn.title = btn.getAttribute('aria-label');
+}
+setNavMini(document.documentElement.classList.contains('nav-mini'));
+document.getElementById('sb-toggle').addEventListener('click', () => {
+  const mini = !document.documentElement.classList.contains('nav-mini');
+  setNavMini(mini);
+  navSave(NAV_MINI_KEY, mini ? '1' : '0');
+  renderWeekNowLine(); // la griglia della settimana cambia larghezza
+});
+
+let navFolded;
+try { navFolded = new Set(JSON.parse(localStorage.getItem(NAV_FOLDED_KEY)) || []); } catch { navFolded = new Set(); }
+function setGroupFolded(group, folded) {
+  group.classList.toggle('is-folded', folded);
+  group.querySelector('.sb-group-label').setAttribute('aria-expanded', String(!folded));
+}
+document.querySelectorAll('#sidebar .sb-group').forEach(group => {
+  const id = group.dataset.group;
+  setGroupFolded(group, navFolded.has(id));
+  group.querySelector('.sb-group-label').addEventListener('click', () => {
+    const folded = !group.classList.contains('is-folded');
+    setGroupFolded(group, folded);
+    if (folded) navFolded.add(id); else navFolded.delete(id);
+    navSave(NAV_FOLDED_KEY, JSON.stringify([...navFolded]));
+  });
+});
 
 // ── Helper voti / colori ────────────────────────────────────────────
 function avg(nums) {
@@ -350,6 +496,15 @@ function avg(nums) {
 }
 function gradeClass(v) { return v == null ? '' : v >= 6 ? 'g-good' : v >= 5 ? 'g-mid' : 'g-bad'; }
 function fmt(v) { return v == null ? '–' : v.toFixed(2).replace('.', ','); }
+// Righe cliccabili non-<button> (role="button" + tabindex): Invio e Spazio le
+// attivano come un clic, così si usano anche da tastiera
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role="button"][tabindex]')) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
+
 // Le date sono sempre salvate/ordinate in ISO (YYYY-MM-DD): questa è solo la
 // resa a video in dd/mm/yyyy, non tocca il formato interno né i confronti.
 function fmtData(iso) {
@@ -362,6 +517,141 @@ function escHtml(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g
 // senza conferma (es. eliminazione in Bonus/Malus), un clic sbagliato si
 // recupera nei secondi successivi. Un nuovo avviso sostituisce il precedente.
 let undoToastTimer = null;
+// ── Dialoghi modali (sostituiscono alert/confirm del browser) ─────────
+// Nessun avviso nativo: ogni messaggio è una modale dell'app, in coda (una
+// alla volta), con il fuoco intrappolato dentro e Esc che chiude solo il
+// dialogo, non la modale di modulo che eventualmente sta sotto.
+const Dialog = (() => {
+  let queue = Promise.resolve();
+  let seq = 0;
+  function open({ kind = 'info', title, message = '', detail = '', actions, cancelValue }) {
+    return new Promise(resolve => {
+      const id = ++seq;
+      const prevFocus = document.activeElement;
+      const overlay = document.createElement('div');
+      overlay.className = 'dlg-overlay';
+      overlay.innerHTML = `
+        <div class="dlg" role="${kind === 'info' || kind === 'success' ? 'dialog' : 'alertdialog'}" aria-modal="true"
+             aria-labelledby="dlg-title-${id}" ${message ? `aria-describedby="dlg-msg-${id}"` : ''} data-kind="${kind}">
+          <h2 class="dlg-title" id="dlg-title-${id}">${escHtml(title)}</h2>
+          ${message ? `<p class="dlg-msg" id="dlg-msg-${id}">${escHtml(message)}</p>` : ''}
+          ${detail ? `<p class="dlg-detail">Dettaglio tecnico: ${escHtml(detail)}</p>` : ''}
+          <div class="dlg-actions">${actions.map((a, i) =>
+            `<button type="button" class="${a.danger ? 'btn-danger' : a.primary ? 'btn-primary' : 'btn-ghost'}" data-i="${i}">${escHtml(a.label)}</button>`).join('')}</div>
+        </div>`;
+      document.body.appendChild(overlay);
+      const buttons = [...overlay.querySelectorAll('.dlg-actions button')];
+      const close = value => {
+        document.removeEventListener('keydown', onKey, true);
+        overlay.remove();
+        if (prevFocus && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true });
+        resolve(value);
+      };
+      const onKey = e => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(cancelValue); }
+        else if (e.key === 'Tab') {
+          e.preventDefault();
+          const i = buttons.indexOf(document.activeElement);
+          buttons[(i + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus();
+        } else if (e.key === 'Enter' && !buttons.includes(document.activeElement)) {
+          e.preventDefault(); e.stopImmediatePropagation();
+        }
+      };
+      document.addEventListener('keydown', onKey, true);
+      buttons.forEach((b, i) => b.addEventListener('click', () => close(actions[i].value)));
+      overlay.addEventListener('mousedown', e => { if (e.target === overlay && cancelValue !== undefined) close(cancelValue); });
+      // Fuoco iniziale: sul pulsante sicuro quando l'azione è distruttiva
+      const focusIdx = Math.max(0, actions.findIndex(a => a.autofocus));
+      requestAnimationFrame(() => buttons[focusIdx]?.focus());
+    });
+  }
+  function enqueue(opts) {
+    const p = queue.then(() => open(opts));
+    queue = p.catch(() => {});
+    return p;
+  }
+  return { enqueue };
+})();
+
+// "Errore durante il salvataggio: <dettaglio>" → titolo "Salvataggio non
+// riuscito", corpo = dettaglio + come rimediare
+const DLG_ERROR_TITLES = {
+  salvataggio: 'Salvataggio non riuscito', eliminazione: 'Eliminazione non riuscita',
+  ripristino: 'Ripristino non riuscito', rimozione: 'Rimozione non riuscita',
+  promozione: 'Promozione non riuscita', importazione: 'Importazione non riuscita',
+  'caricamento dati': 'Caricamento dei dati non riuscito', aggiornamento: 'Aggiornamento non riuscito',
+};
+// Messaggi di Firebase (in inglese, tecnici) → cosa è successo e cosa fare
+function spiegaErrore(raw) {
+  const m = String(raw || '').trim();
+  const casi = [
+    [/permission|insufficient permissions|unauthenticated/i, 'Il tuo account non ha il permesso di modificare questi dati. Controlla di essere entrato con l\'account autorizzato, poi ricarica la pagina.'],
+    [/offline|unavailable|network|failed to fetch|could not reach/i, 'Il servizio non è raggiungibile in questo momento. Controlla la connessione a internet e riprova.'],
+    [/deadline|timed? ?out|timeout/i, 'Il server ha impiegato troppo a rispondere. Riprova tra qualche secondo.'],
+    [/not[- ]found|no document/i, 'Il dato non esiste più: forse è stato eliminato da un altro dispositivo. Ricarica la pagina.'],
+    [/quota|resource[- ]exhausted/i, 'È stato superato il limite di operazioni del servizio per ora. Riprova più tardi.'],
+    [/too large|exceeds|1 ?MB|maximum size/i, 'I dati da salvare sono troppo grandi per un solo documento. Prova a dividere il lavoro o esporta un backup.'],
+  ];
+  const hit = casi.find(([re]) => re.test(m));
+  if (hit) return { text: hit[1], raw: m };
+  // Messaggi già in italiano (es. conflitto fra dispositivi): così come sono
+  if (/[àèéìòù]|\b(il|la|di|che|non|sono)\b/i.test(m)) return { text: m, raw: '' };
+  return { text: 'Riprova. Se si ripete, ricarica la pagina.', raw: m };
+}
+function uiAlert(message, opts = {}) {
+  opts = { ...opts };
+  const text = String(message ?? '').trim();
+  let kind = opts.kind || 'info', title = opts.title, body = opts.message;
+  const err = /^Errore (?:durante (?:il |la |lo |l')|nel |nell'|di |nella )?([^:]+):\s*([\s\S]*)$/.exec(text);
+  const file = /^File non valido:\s*([\s\S]*)$/.exec(text);
+  if (!title && err) {
+    kind = 'error';
+    title = DLG_ERROR_TITLES[err[1].trim().toLowerCase()] || 'Operazione non riuscita';
+    const spiegato = spiegaErrore(err[2]);
+    body = spiegato.text;
+    if (spiegato.raw) opts = { ...opts, detail: spiegato.raw };
+  } else if (!title && file) {
+    kind = 'error'; title = 'File non valido';
+    body = `${file[1]}\n\nControlla che sia il file giusto e nel formato previsto, poi riprova.`;
+  } else if (!title) {
+    if (/errore|non riuscit|non valid/i.test(text)) kind = 'error';
+    // Messaggio breve: diventa il titolo (senza punto finale); lungo: la
+    // prima frase fa da titolo, il resto da corpo
+    const parts = text.split(/(?<=[.!?])\s+(?=\S)/);
+    if (text.length <= 90 && !/\n/.test(text)) { title = text.replace(/\.$/, ''); body = ''; }
+    else if (parts.length > 1 && parts[0].length <= 90 && !/\n/.test(parts[0])) { title = parts[0].replace(/\.$/, ''); body = parts.slice(1).join(' '); }
+    else { title = kind === 'error' ? 'Qualcosa non è andato a buon fine' : 'Da sapere'; body = text; }
+  }
+  return Dialog.enqueue({ kind, title, message: body || '', detail: opts.detail || '', cancelValue: undefined,
+    actions: [{ label: opts.okLabel || 'Ho capito', value: undefined, primary: true, autofocus: true }] });
+}
+// La domanda ("Eliminare la classe 3A?") fa da titolo, le altre frasi da
+// corpo; le eliminazioni hanno il pulsante rosso e il fuoco su "Annulla"
+function uiConfirm(message, opts = {}) {
+  const text = String(message ?? '').trim();
+  let title = opts.title, body = opts.message;
+  if (!title) {
+    const parts = text.split(/(?<=[.!?])\s+(?=\S)/);
+    const qi = parts.findIndex(p => /\?$/.test(p));
+    if (qi >= 0) { title = parts[qi]; body = parts.filter((_, i) => i !== qi).join(' '); }
+    else { title = 'Confermi?'; body = text; }
+  }
+  const verb = (title.match(/^(\w+)/) || [])[1] || '';
+  const LABELS = { Eliminare: 'Elimina', Rimuovere: 'Rimuovi', Importare: 'Importa', Ripristinare: 'Ripristina', Salvare: 'Salva comunque', Eliminarle: 'Elimina' };
+  const danger = opts.danger ?? /^(Eliminare|Rimuovere|Eliminarle)/.test(title);
+  const okLabel = opts.okLabel || LABELS[verb] || 'Conferma';
+  return Dialog.enqueue({ kind: danger ? 'danger' : 'confirm', title, message: body || '', cancelValue: false,
+    actions: [
+      { label: opts.cancelLabel || 'Annulla', value: false, autofocus: danger },
+      { label: okLabel, value: true, primary: !danger, danger, autofocus: !danger },
+    ] });
+}
+// Scelta fra più uscite (es. importazione backup: sostituisci / unisci)
+function uiChoice({ title, message = '', choices, cancelLabel = 'Annulla' }) {
+  return Dialog.enqueue({ kind: 'confirm', title, message, cancelValue: null,
+    actions: [{ label: cancelLabel, value: null }, ...choices.map((c, i) => ({ ...c, autofocus: i === choices.length - 1 }))] });
+}
+
 function showUndoToast(msg, onUndo, ms = 6000) {
   let el = document.getElementById('undo-toast');
   if (!el) {
@@ -379,7 +669,7 @@ function showUndoToast(msg, onUndo, ms = 6000) {
   el.querySelector('button').addEventListener('click', async () => {
     clearTimeout(undoToastTimer);
     hide();
-    try { await onUndo(); } catch (err) { alert('Errore durante il ripristino: ' + err.message); }
+    try { await onUndo(); } catch (err) { uiAlert('Errore durante il ripristino: ' + err.message); }
   });
 }
 
@@ -433,7 +723,8 @@ function sortRows(table, rows, getters) {
 function sortIcon(table, key) {
   const s = state.sort[table];
   if (!s || s.key !== key) return '';
-  return `<span class="sort-arrow">${s.dir === 1 ? '▲' : '▼'}</span>`;
+  // Chevron dello stesso set di icone (non ▲▼): su = crescente, giù = decrescente
+  return `<svg class="sort-arrow" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="${s.dir === 1 ? '6 15 12 9 18 15' : '6 9 12 15 18 9'}"/></svg>`;
 }
 // Collega il click sulle intestazioni ordinabili (th[data-sort]) di una
 // tabella appena renderizzata: stesso tasto → inverte direzione, tasto
@@ -554,32 +845,320 @@ function allIstituti(list = state.students, year = state.year) {
   return [...set].sort();
 }
 
-// Palette deterministica per alunno (accento card/avatar)
-const PALETTE = ['#5b9bff', '#2ecc71', '#ffb400', '#ff3b3b', '#9b59b6', '#16a085', '#e67e22', '#e84393'];
-function colorOf(s) {
-  let h = 0; for (const c of s.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PALETTE[h % PALETTE.length];
+// ── Il colore di una classe ─────────────────────────────────────────
+// Ogni classe ha un colore, lo stesso in tutte le pagine e nei due temi: quello
+// scelto in "Modifica classe" oppure, se è su Automatico, uno di questi.
+// Sono tutti chiari, con il testo nero (contrasto oltre 8,6): gli eventi del
+// calendario usano invece colori scuri con il testo bianco (vedi style.css),
+// e il rosso resta alle insufficienze. Il nome della classe è sempre scritto.
+const CLASS_COLORS = [
+  '#f5c40d', '#81fbff', '#fd80c4', '#ba93fb', '#f68c11',
+  '#ede7b1', '#a0c6ff', '#c5fa5f', '#f3b8c3', '#94c883',
+];
+const CLASS_COLOR_NAMES = ['Giallo', 'Ciano', 'Rosa acceso', 'Lilla', 'Arancione', 'Crema', 'Azzurro', 'Lime', 'Rosa chiaro', 'Verde salvia'];
+// Solo #rrggbb: il valore finisce in uno style e può arrivare da un backup
+const COLORE_VALIDO = /^#[0-9a-f]{6}$/i;
+// "3A", "3 A" e "3ª a" sono la stessa classe
+function nomeClasseNorm(classe) {
+  return String(classe).toUpperCase().replace(/[ª°]/g, '').replace(/\s+/g, ' ').trim().replace(/^([1-5]) (?=[A-Z])/, '$1');
 }
-function colorOfName(name) {
-  let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PALETTE[h % PALETTE.length];
+// Colore preferito: dipende solo dal nome (anno e sezione, o il testo intero)
+function classeColorePreferito(nome) {
+  const m = /^([1-5])([A-Z])$/.exec(nome);
+  if (m) return ((+m[1] - 1) * 3 + 'ABCDEFGHILMNOPQRSTUVZJKWXY'.indexOf(m[2])) % CLASS_COLORS.length;
+  let h = 2166136261;
+  for (const c of nome) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return h % CLASS_COLORS.length;
 }
-// Colori fissi per le materie più comuni, fallback all'hash per le altre
-const MATERIA_COLORS = { matematica: '#5b9bff', fisica: '#2ecc71' };
-function colorOfMateria(nome) {
-  return MATERIA_COLORS[String(nome ?? '').trim().toLowerCase()] || colorOfName(nome);
+// Due classi che compaiono nello stesso anno scolastico, anche passato, non
+// prendono lo stesso colore: se puntano allo stesso, la seconda passa al primo
+// libero. Si parte dall'anno più recente e, al suo interno, in ordine
+// alfabetico. Solo se fra tutti gli anni i 10 colori sono già presi si guarda
+// il solo anno più recente in cui la classe compare. Prima di tutto vengono i
+// colori scelti a mano per l'anno dei filtri (o quello in corso): le classi
+// automatiche li evitano.
+let _classColors = null;
+function classColorMap() {
+  if (_classColors) return _classColors;
+  _classColors = calcolaColoriClassi(state.year !== 'all' ? state.year : DB.currentAnno());
+  // Valida per il render in corso: ricalcolata al prossimo, se le classi cambiano
+  queueMicrotask(() => { _classColors = null; });
+  return _classColors;
 }
-// Pill colorata per classe (hash deterministico, come le materie ma senza mappa fissa)
-function colorOfClasse(classe) { return colorOfName(classe); }
+// Con `prova` ({nome: colore}, '' = automatico) dice che colori avrebbero le
+// classi cambiando quelli salvati: serve a "Modifica classe"
+function calcolaColoriClassi(annoRif, prova = {}) {
+  const perAnno = {};
+  const add = (anno, c) => { if (c) (perAnno[anno] ||= new Set()).add(nomeClasseNorm(c)); };
+  (state.students || []).forEach(st => Object.entries(st.anni || {}).forEach(([anno, y]) => add(anno, y?.classe)));
+  // Anche le classi che per ora sono solo nell'orario
+  [...new Set([...Object.keys(perAnno), DB.currentAnno()])].forEach(anno =>
+    (DB.getOrarioConfigs(anno) || []).forEach(cfg => (cfg.slots || []).forEach(sl => add(anno, sl.classe))));
+  const map = new Map();
+  const scelti = {};
+  Object.entries(DB.coloriScelti(annoRif)).forEach(([c, col]) => { scelti[nomeClasseNorm(c)] = col; });
+  Object.entries({ ...scelti, ...prova }).forEach(([c, col]) => {
+    if (COLORE_VALIDO.test(col)) map.set(c, col.toLowerCase());
+  });
+  Object.keys(perAnno).sort().reverse().forEach(anno => {
+    [...perAnno[anno]].sort().filter(c => !map.has(c)).forEach(c => {
+      const presiIn = classi => new Set([...classi].filter(x => map.has(x)).map(x => map.get(x)));
+      const vicine = Object.values(perAnno).filter(set => set.has(c)).flatMap(set => [...set]);
+      let presi = presiIn(vicine);
+      if (CLASS_COLORS.every(x => presi.has(x))) presi = presiIn(perAnno[anno]);
+      let i = classeColorePreferito(c);
+      for (let k = 0; presi.has(CLASS_COLORS[i]) && k < CLASS_COLORS.length; k++) i = (i + 1) % CLASS_COLORS.length;
+      map.set(c, CLASS_COLORS[i]);
+    });
+  });
+  return map;
+}
+function isClasse(nome) { return !!nome && classColorMap().has(nomeClasseNorm(nome)); }
+function coloreClasse(classe) {
+  if (!classe) return null;
+  const nome = nomeClasseNorm(classe);
+  return classColorMap().get(nome) ?? CLASS_COLORS[classeColorePreferito(nome)];
+}
+// Testo nero o bianco, quello che si legge meglio (almeno 4,5:1 su ogni colore)
+function coloreTesto(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? '#000000' : '#ffffff';
+}
+// Variabili CSS per chi si colora con la classe (senza classe: niente colore)
+function clsStyle(classe) {
+  return classe ? stileColore(coloreClasse(classe)) : '';
+}
+function stileColore(hex) { return `--cls:${hex};--cls-ink:${coloreTesto(hex)}`; }
+// Il nome della classe sul suo colore
+function classeChipHtml(classe) {
+  return classe ? `<span class="classe-chip" style="${clsStyle(classe)}">${escHtml(classe)}</span>` : '';
+}
+// Il blocco grande delle schede: nome e colore insieme
+function setClsBlock(id, classe) {
+  const el = document.getElementById(id);
+  el.classList.toggle('hidden', !classe);
+  el.textContent = classe || '';
+  el.style.cssText = clsStyle(classe);
+}
+// Più informazioni in fila: ognuna resta intera quando si va a capo
+function metaHtml(parts) { return parts.filter(Boolean).map(p => `<span>${escHtml(p)}</span>`).join(''); }
 
-// Colori tema-aware per Chart.js
+// Un quadratino: il colore dice il tipo di evento, il riempimento lo stato di
+// un to-do (vedi .mk in style.css)
+function mkHtml(tipo) { return `<i class="mk" data-mk="${tipo}"></i>`; }
+
+// ── Grafici ─────────────────────────────────────────────────────────
+// Bianco e nero, più due colori per le barre dei voti: verde da 6 in su, rosso
+// sotto. Le barre non sono piene ma a righe diagonali, e le righe vanno in
+// versi opposti (verde /, rosso \): si distinguono anche senza i colori.
 function themeColors() {
   const cs = getComputedStyle(document.documentElement);
+  const ink = cs.getPropertyValue('--ink').trim() || '#000000';
+  const ground = cs.getPropertyValue('--ground').trim() || '#ffffff';
+  const pass = cs.getPropertyValue('--pass-0').trim() || '#0f7a35';
+  const fail = cs.getPropertyValue('--fail-0').trim() || '#d4002a';
+  return { ink, ground, pass, fail };
+}
+// Assi comuni a tutti i grafici: linee di riferimento a puntini, solo orizzontali
+function chartScales(tc, y = {}) {
   return {
-    text: cs.getPropertyValue('--text-secondary').trim() || '#888',
-    grid: cs.getPropertyValue('--border-idle').trim() || 'rgba(255,255,255,0.08)',
-    blue: '#5b9bff', green: '#2ecc71', amber: '#ffb400', red: '#ff3b3b',
+    y: {
+      ...y,
+      ticks: { color: tc.ink, maxTicksLimit: 6, ...(y.ticks || {}) },
+      grid: { color: tc.ink, tickLength: 0, lineWidth: ctx => ctx.tick?.value === 0 ? 0 : 1 },
+      border: { display: false, dash: [1, 5] },
+    },
+    x: { ticks: { color: tc.ink }, grid: { display: false }, border: { color: tc.ink } },
   };
+}
+// Barre di un istogramma dei voti: verdi da 6 in su, rosse sotto
+function barsDataset(tc, data, isPass) {
+  return { data, backgroundColor: tc.ink, nette: { tc, ok: data.map((v, i) => isPass(v, i)) } };
+}
+// Una barra a righe diagonali con il contorno. Sotto i 6px di larghezza ha solo
+// la linea in cima.
+function barraTratteggiata(ctx, px, l, t, r, b, tc, ok) {
+  const w = r - l, h = b - t;
+  if (w < px || h < px) return;
+  ctx.fillStyle = ctx.strokeStyle = ok ? tc.pass : tc.fail;
+  const passo = w < 6 ? 5 : 7;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(l, t, w, h); ctx.clip();
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  // Righe in posizione fissa sul grafico, uguali per tutte le barre
+  const [da, a] = ok ? [l + t, r + b] : [l - b, r - t];
+  for (let k = Math.floor(da / passo) * passo; k <= a + passo; k += passo) {
+    ctx.moveTo(ok ? k - t : k + t, t);
+    ctx.lineTo(ok ? k - b : k + b, b);
+  }
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillRect(l, t, w, px);
+  if (w < 6 || h < 6) return;
+  ctx.fillRect(l, b - px, w, px);
+  ctx.fillRect(l, t, px, h); ctx.fillRect(r - px, t, px, h);
+}
+// Chart.js disegna le barre anche a metà di un pixel, e i bordi diventano
+// sfocati. I dataset con `nette` si disegnano qui, sui pixel interi; `ok` dice
+// quali voti sono sufficienti, `spessore` fissa la larghezza delle barre e
+// `fitto` le fa toccare.
+const BARRE_NETTE = {
+  id: 'barreNette',
+  beforeDatasetDraw(chart, { index, meta }) {
+    const ds = chart.data.datasets[index];
+    if (!ds.nette) return;
+    const { tc, ok, spessore, fitto } = ds.nette;
+    const { ctx } = chart, dpr = chart.currentDevicePixelRatio || 1;
+    const snap = v => Math.round(v * dpr) / dpr;
+    const px = Math.max(1, Math.round(dpr)) / dpr;
+    ctx.save();
+    meta.data.forEach((el, i) => {
+      if (ds.data[i] == null) return;
+      const { x, y, base, width, height, horizontal } = el.getProps(['x', 'y', 'base', 'width', 'height', 'horizontal'], true);
+      let l = snap(horizontal ? Math.min(x, base) : x - width / 2), r = snap(horizontal ? Math.max(x, base) : x + width / 2);
+      const t = snap(horizontal ? y - height / 2 : Math.min(y, base)), b = snap(horizontal ? y + height / 2 : Math.max(y, base));
+      if (spessore) { l = snap(x - spessore / 2); r = fitto ? snap(x + spessore / 2) : l + Math.round(spessore * dpr) / dpr; }
+      barraTratteggiata(ctx, px, l, t, r, b, tc, ok[i]);
+    });
+    ctx.restore();
+    return false; // al posto del disegno di Chart.js
+  },
+};
+
+// ── Campo dei voti ──────────────────────────────────────────────────
+// Una barra per ogni voto, in ordine di data: l'altezza è il voto, verde da 6
+// in su e rossa sotto. Se i voti sono troppi per staccare le barre, si toccano.
+// Sopra passa la media degli ultimi voti.
+function votiInOrdine(grades) {
+  return grades.filter(g => g.data && g.voto != null).sort((a, b) => a.data.localeCompare(b.data));
+}
+function finestraMedia(n) { return Math.min(15, Math.max(3, Math.round(n / 8))); }
+function mediaMobile(list) {
+  const w = finestraMedia(list.length);
+  return list.map((_, i) => i < w - 1 ? null : avg(list.slice(i - w + 1, i + 1).map(g => g.voto)));
+}
+function campoNota(n) {
+  return `Verde da 6 in su, rosso sotto il 6.${n >= 6 ? ` La curva è la media degli ultimi ${finestraMedia(n)} voti.` : ''}`;
+}
+// Versione compatta, per le righe di un elenco. Le righe diagonali sono lo
+// sfondo di due riquadri, uno verde e uno rosso, ritagliati sulle barre: così
+// restano uguali a ogni larghezza. Sopra, in SVG, i contorni e la media; se i
+// voti sono tanti le barre si toccano e hanno solo la linea in cima.
+function campoSvg(grades, conMedia = true) {
+  const list = votiInOrdine(grades);
+  if (!list.length) return '<span class="stat-sub">Nessun voto</span>';
+  const n = list.length, fitto = n > 40, m = fitto ? 0 : 0.15;
+  const barre = ok => {
+    let sagoma = '', bordo = '';
+    list.forEach((g, i) => {
+      if ((g.voto >= 6) !== ok) return;
+      const y = 10 - g.voto, x = [i + m, i + 1 - m], [l, r] = x.map(v => (v / n * 100).toFixed(2) + '%');
+      sagoma += `,${l} 100%,${l} ${y * 10}%,${r} ${y * 10}%,${r} 100%`;
+      bordo += fitto ? `M${x[0]} ${y}H${x[1]}` : `M${x[0]} 10V${y}H${x[1]}V10`;
+    });
+    return { riquadro: sagoma && `<i class="${ok ? 'is-ok' : 'is-low'}" style="clip-path:polygon(0 100%${sagoma},100% 100%)"></i>`, bordo };
+  };
+  const si = barre(true), no = barre(false);
+  const mob = conMedia && n >= 6 ? mediaMobile(list) : [];
+  const curva = mob.map((v, i) => v == null ? '' : `${i + 0.5},${(10 - v).toFixed(2)}`).filter(Boolean).join(' ');
+  return `<span class="campo"${conMedia ? '' : ` style="max-width:${n * 12}px"`} role="img" aria-label="${n} voti in ordine di data, media ${fmt(avg(list.map(g => g.voto)))}">${si.riquadro}${no.riquadro}<svg viewBox="0 0 ${n} 10" preserveAspectRatio="none" aria-hidden="true">
+    <path class="campo-pass" d="${si.bordo}"/><path class="campo-fail" d="${no.bordo}"/>
+    ${curva ? `<polyline class="campo-alone" points="${curva}"/><polyline class="campo-curva" points="${curva}"/>` : ''}
+  </svg></span>`;
+}
+// Versione grande, con assi e valori al passaggio del mouse. Con più materie
+// la media unica lascia il posto a una curva per materia, a tratti diversi.
+function drawCampo(id, noteId, grades, titolo, perMateria = false) {
+  const canvas = document.getElementById(id);
+  if (!canvas) return;
+  const list = votiInOrdine(grades);
+  const tc = themeColors();
+  const slot = (canvas.parentElement.clientWidth - 40 || 800) / Math.max(1, list.length);
+  const fitto = slot < 5;
+  const spessore = fitto ? slot : Math.min(16, Math.round(slot * 0.6));
+  const voti = list.map(g => g.voto);
+  const materie = perMateria ? [...new Set(list.map(g => g.materia))].sort() : [];
+  const TRATTI = [[], [8, 5], [2, 4], [12, 4, 2, 4]];
+  const FORME = ['rect', 'circle', 'triangle', 'rectRot'];
+  const curve = materie.length > 1
+    ? materie.map((m, i) => ({
+        label: m, data: list.map(g => g.materia === m ? g.voto : null), dash: TRATTI[i % TRATTI.length], forma: FORME[i % FORME.length],
+      }))
+    : [{ label: 'Media', data: list.length >= 6 ? mediaMobile(list) : list.map(() => null), dash: [], forma: 'circle', liscia: true }];
+  const linea = (c, colore, spessore) => ({
+    type: 'line', label: c.label, data: c.data, borderColor: colore, borderWidth: spessore, borderDash: colore === tc.ink ? c.dash : [],
+    backgroundColor: tc.ground, spanGaps: true, fill: false, tension: c.liscia ? 0.4 : 0, cubicInterpolationMode: c.liscia ? 'monotone' : 'default',
+    pointRadius: c.liscia || colore !== tc.ink ? 0 : 4, pointStyle: c.forma, pointBackgroundColor: tc.ground, pointBorderColor: tc.ink, pointBorderWidth: 2, pointHitRadius: 0,
+  });
+  const nota = document.getElementById(noteId);
+  if (nota) nota.textContent = !list.length ? 'Nessun voto registrato.'
+    : materie.length > 1 ? 'Verde da 6 in su, rosso sotto il 6. Una linea per materia.' : campoNota(list.length);
+  drawChart(id, {
+    type: 'bar',
+    data: {
+      labels: list.map(g => g.data),
+      datasets: [
+        ...curve.map(c => ({ ...linea(c, tc.ink, 2), order: 0, curva: true })),
+        ...curve.map(c => ({ ...linea(c, tc.ground, 7), order: 1 })),
+        { data: voti.map(v => v >= 6 ? v : null), backgroundColor: tc.ink, barThickness: spessore, grouped: false, order: 2, nette: { tc, spessore, fitto, ok: voti.map(() => true) } },
+        { data: voti.map(v => v < 6 ? v : null), backgroundColor: tc.ink, barThickness: spessore, grouped: false, order: 2, nette: { tc, spessore, fitto, ok: voti.map(() => false) } },
+      ],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          display: materie.length > 1, position: 'bottom',
+          labels: { color: tc.ink, usePointStyle: true, boxHeight: 8, padding: 16, filter: (it, d) => !!d.datasets[it.datasetIndex].curva },
+        },
+        tooltip: {
+          ...tooltipStyle(tc),
+          filter: it => it.dataset.type !== 'line' && it.raw != null,
+          callbacks: {
+            title: items => items.length ? fmtData(list[items[0].dataIndex].data) : '',
+            label: it => { const g = list[it.dataIndex]; return [fmt(g.voto), titolo(g)].filter(Boolean).join('  '); },
+          },
+        },
+      },
+      scales: {
+        ...chartScales(tc, { min: 0, max: 10, ticks: { stepSize: 2 } }),
+        x: {
+          border: { color: tc.ink }, grid: { display: false },
+          ticks: {
+            color: tc.ink, autoSkip: false, maxRotation: 0, align: 'start',
+            // Un'etichetta al primo voto di ogni mese
+            callback: (_, i) => i === 0 || list[i].data.slice(0, 7) !== list[i - 1].data.slice(0, 7) ? monthLabel(list[i].data.slice(0, 7)) : null,
+          },
+        },
+      },
+    },
+  });
+}
+function tooltipStyle(tc) {
+  return {
+    backgroundColor: tc.ink, titleColor: tc.ground, bodyColor: tc.ground, footerColor: tc.ground,
+    cornerRadius: 0, displayColors: false, padding: 8, caretSize: 0, titleFont: { weight: '500' },
+  };
+}
+// Quanti voti bastano e quanti no: una sola barra divisa in due parti
+function ratioHtml(grades) {
+  const n = grades.length;
+  if (!n) return '<p class="stat-sub">Nessun voto.</p>';
+  const ok = grades.filter(g => g.voto >= 6).length, no = n - ok;
+  const pct = Math.round(ok / n * 100);
+  return `<div class="ratio-bar" aria-hidden="true">${ok ? `<span class="is-ok" style="flex-grow:${ok}"></span>` : ''}${no ? `<span class="is-low" style="flex-grow:${no}"></span>` : ''}</div>
+    <div class="ratio-key"><span><b>${ok}</b> da 6 in su (${pct}%)</span><span><b>${no}</b> sotto il 6</span></div>`;
+}
+
+// Grafici: stessa famiglia tipografica dell'interfaccia (default Chart.js: Helvetica)
+if (window.Chart) {
+  Chart.defaults.font.family = "'M PLUS 1 Code', monospace";
+  Chart.defaults.font.size = 12;
+  Chart.register(BARRE_NETTE);
 }
 
 // ── Caricamento dati ────────────────────────────────────────────────
@@ -696,7 +1275,7 @@ function groupByClasse(items, getClasse, compareFn) {
 function groupPanelHeadHtml(classe, n) {
   return `
       <div class="group-panel-head">
-        <h3 class="group-panel-title">${escHtml(classe)}</h3>
+        <h3 class="group-panel-title ${isClasse(classe) ? 'cls-block' : ''}" style="${isClasse(classe) ? clsStyle(classe) : ''}">${escHtml(classe)}</h3>
         <span class="stat-sub">${n} element${n === 1 ? 'o' : 'i'}</span>
       </div>`;
 }
@@ -796,6 +1375,26 @@ document.querySelectorAll('.tb-dropdown-trigger').forEach(btn => btn.addEventLis
   document.querySelectorAll('.tb-dropdown-menu').forEach(m => m.classList.add('hidden'));
   if (willOpen) menu.classList.remove('hidden');
 }));
+// Telefono: le azioni secondarie di una pagina stanno dietro "Azioni" (su
+// desktop il CSS le lascia in fila, e questo pulsante non si vede)
+function closeTbMore(except) {
+  document.querySelectorAll('.tb-more.open').forEach(m => {
+    if (m === except) return;
+    m.classList.remove('open');
+    m.querySelector('.tb-more-btn').setAttribute('aria-expanded', 'false');
+  });
+}
+document.querySelectorAll('.tb-more-btn').forEach(btn => btn.addEventListener('click', e => {
+  e.stopPropagation();
+  const m = btn.closest('.tb-more');
+  closeTbMore(m);
+  btn.setAttribute('aria-expanded', String(m.classList.toggle('open')));
+}));
+document.addEventListener('click', () => closeTbMore());
+document.addEventListener('keydown', e => {
+  const m = document.querySelector('.tb-more.open');
+  if (e.key === 'Escape' && m) { closeTbMore(); m.querySelector('.tb-more-btn').focus(); }
+});
 // Voci di un dropdown "semplice" (senza logica di toggle propria, es. il
 // menu Azioni): un click le esegue già (listener proprio altrove) e in più
 // richiude il menu, senza dover ripetere questa riga in ogni handler
@@ -821,8 +1420,32 @@ document.getElementById('search-input').addEventListener('input', e => {
 });
 
 // ── Render orchestrazione ───────────────────────────────────────────
+// Numeri accanto alle voci della barra laterale, sull'anno scolastico in corso
+function updateNavCounts() {
+  const anno = state.year !== 'all' ? state.year : DB.currentAnno();
+  const oggi = todayISO();
+  const studenti = state.students.filter(s => s.anni && s.anni[anno]);
+  const voti = studenti.reduce((n, s) => n + gradesOf(s, anno).length, 0);
+  const lez = DB.getLezioni(anno);
+  const counts = {
+    alunni: studenti.length,
+    classi: new Set(studenti.map(s => s.anni[anno].classe).filter(Boolean)).size,
+    bes: studenti.filter(s => s.profilo === 'PDP' || s.profilo === 'PEI').length,
+    voti,
+    lezioni: lez.length,
+    compiti: lez.filter(l => l.compiti && l.scadenza && l.scadenza >= oggi).length,
+    // Le verifiche salvate, come nella pagina Verifiche (quelle in arrivo sono in Oggi)
+    verifiche: new Set(studenti.flatMap(s => gradesOf(s, anno).filter(g => g.desc).map(g => verificaKeyOf(g, s.anni[anno].classe)))).size,
+    todo: (DB.getTodos ? DB.getTodos() : []).filter(t => t.stato !== 'fatto').length,
+  };
+  document.querySelectorAll('.sidebar [data-count]').forEach(el => {
+    const n = counts[el.dataset.count];
+    el.textContent = n ? String(n) : '';
+  });
+}
 function renderAll() {
   document.getElementById('stu-count').textContent = `${state.students.length} alunni`;
+  try { updateNavCounts(); } catch (err) { console.warn('Conteggi barra laterale:', err); }
   buildFilterBar();
   renderView();
 }
@@ -830,14 +1453,16 @@ function renderAll() {
 function renderView() {
   ALL_VIEWS.forEach(v =>
     document.getElementById('view-' + v).classList.toggle('hidden', v !== state.view));
+  // Una voce è accesa anche sulle sue sottoviste (data-also: Report su Ore
+  // svolte e Orali e scritti, Calendario su Vacanze)
   document.querySelectorAll('[data-view]').forEach(b =>
-    b.classList.toggle('active', b.dataset.view === state.view));
+    b.classList.toggle('active', b.dataset.view === state.view || (b.dataset.also || '').split(' ').includes(state.view)));
   // Scheda alunno/classe e Report hanno i propri filtri dedicati: la ricerca
   // testuale lì non filtrerebbe nulla di visibile
   document.getElementById('search-wrap').classList.toggle('hidden',
     state.view === 'dashboard' || state.view === 'report' || state.view === 'alunno-detail' || state.view === 'classe-detail'
     || state.view === 'orario' || state.view === 'lezioni' || state.view === 'compiti' || state.view === 'verifiche' || state.view === 'rubriche'
-    || state.view === 'bes' || state.view === 'colloqui' || state.view === 'appuntamenti' || state.view === 'uscite' || state.view === 'calendario' || state.view === 'todo'
+    || state.view === 'bes' || state.view === 'colloqui' || state.view === 'appuntamenti' || state.view === 'uscite' || state.view === 'calendario' || state.view === 'vacanze' || state.view === 'todo'
     || state.view === 'item-note' || state.view === 'report-ore' || state.view === 'report-os' || state.view === 'coordinamento' || state.view === 'progettazione');
   document.getElementById('dash-toolbar').classList.toggle('hidden', state.view !== 'dashboard');
   document.getElementById('filter-materia').classList.toggle('hidden', state.view !== 'report' && state.view !== 'report-os');
@@ -849,12 +1474,29 @@ function renderView() {
   document.getElementById('filter-da').value = state.filtroDa;
   document.getElementById('filter-a').value = state.filtroA;
   document.getElementById('filter-alunno-scheda').classList.toggle('hidden', state.view !== 'alunno-detail');
+  // To-do, Rubriche, Materiale e le note non dipendono da anno o classe;
+  // Vacanze usa solo l'anno. Con un solo istituto il suo filtro non serve.
+  const senzaAnno = ['todo', 'rubriche', 'materiale', 'item-note'].includes(state.view);
+  const selIst = document.getElementById('filter-istituto');
+  document.getElementById('filter-anno').classList.toggle('hidden', senzaAnno);
+  document.getElementById('filter-classe').classList.toggle('hidden', senzaAnno || state.view === 'vacanze');
+  selIst.classList.toggle('hidden', senzaAnno || state.view === 'vacanze' || selIst.options.length <= 2);
+  document.getElementById('filters-toggle').classList.toggle('hidden', senzaAnno && state.view !== 'materiale');
   document.getElementById('page-title').textContent = VIEW_TITLES[state.view];
+  document.title = `${VIEW_TITLES[state.view]} · Scuola Manager`;
+  // Accanto al titolo: il giorno per esteso, solo in Oggi (altrove l'anno è già nei filtri)
+  document.getElementById('page-sub').textContent = state.view === 'dashboard'
+    ? fmtGiornoLungo(todayISO()) : '';
+  // Riassunto dei filtri sul pulsante del telefono
+  document.getElementById('filters-summary').textContent =
+    state.view === 'materiale' ? 'Cerca' : [state.year === 'all' ? 'Tutti gli anni' : state.year !== DB.currentAnno() ? state.year : '',
+      state.klass === 'all' ? '' : state.klass].filter(Boolean).join(', ') || 'Filtri';
+  document.getElementById('sb-anno').textContent = `Anno ${state.year !== 'all' ? state.year : DB.currentAnno()}`;
   const renderers = {
     dashboard: renderDashboard, alunni: renderAlunni, classi: renderClassi, voti: renderVoti, report: renderReport,
     lezioni: renderLezioni, compiti: renderCompiti, orario: renderOrario, verifiche: renderVerifiche, rubriche: renderRubriche,
     bonusmalus: renderBonusMalus,
-    bes: renderBes, calendario: renderCalendario, todo: renderTodo,
+    bes: renderBes, calendario: renderCalendario, vacanze: renderVacanze, todo: renderTodo,
     'alunno-detail': renderAlunnoDetailPage, 'classe-detail': renderClasseDetailPage, 'item-note': renderItemNote, 'report-ore': renderReportOre,
     'report-os': renderReportOS, materiale: renderMateriale, coordinamento: renderCoordinamento, progettazione: renderProgettazione,
   };
@@ -876,14 +1518,14 @@ function renderView() {
 // Riga di lezione/compito in dashboard: ora - classe (chip colorata) -
 // titolo sulla prima riga, con la chip materia spinta in fondo a destra;
 // il testo (tipicamente il compito) sotto, solo se presente.
-function dashItemRow(l, titolo, testo, oraLabel) {
+function dashItemRow(l, titolo, testo, oraLabel, stato = '') {
   return `
-    <div class="dash-item" data-id="${l.id}">
+    <div class="dash-item ${stato}" data-id="${l.id}" tabindex="0" role="button"${stato === 'is-now' ? ' aria-current="time"' : ''}>
       <div class="dash-item-top">
-        ${oraLabel ? `<span class="dash-item-ora">${escHtml(oraLabel)}</span>` : ''}
-        ${l.classe ? `<span class="classe-chip" style="--cls-color:${colorOfClasse(l.classe)}">${escHtml(l.classe)}</span>` : ''}
-        <span class="dash-item-titolo">${escHtml(titolo || '—')}</span>
-        ${l.materia ? `<span class="mat-chip" style="--mat-color:${colorOfMateria(l.materia)}">${escHtml(l.materia)}</span>` : ''}
+        ${oraLabel ? `<span class="dash-item-ora${/^\d+ª$/.test(oraLabel) ? ' ora-mark' : ''}">${escHtml(oraLabel)}</span>` : ''}
+        ${l.classe ? `<span class="classe-chip" style="${clsStyle(l.classe)}">${escHtml(l.classe)}</span>` : ''}
+        <span class="dash-item-titolo">${escHtml(titolo || '—')}${stato === 'is-now' ? '<span class="dash-now-tag">in corso</span>' : ''}</span>
+        ${l.materia ? `<span class="mat-chip">${escHtml(l.materia)}</span>` : ''}
       </div>
       ${testo ? `<div class="dash-item-text">${escHtml(testo)}</div>` : ''}
     </div>`;
@@ -891,10 +1533,41 @@ function dashItemRow(l, titolo, testo, oraLabel) {
 // oraLabelFn facoltativa: di default mostra il periodo ("Nª ora"), ma il
 // pannello "Compiti in scadenza oggi" la sovrascrive con la data originale
 // della lezione (può essere di giorni fa, non ha senso mostrarne il periodo)
+// Una lezione in una cella: "Classe - Materia" e, sotto, il titolo. Se il
+// titolo non dice già che è una verifica o un'interrogazione, lo si aggiunge.
+function lezioneTesta(l) { return [l.classe, l.materia].filter(Boolean).join(' - ') || 'Lezione'; }
+function lezioneTitolo(l) {
+  const tipo = lezioneTipoEffettivo(l), arg = l.argomento || '';
+  if (!tipo || /verifica|interrogazion/i.test(arg)) return arg;
+  return `${tipo === 'verifica' ? 'Verifica' : 'Interrogazione'}${arg ? `: ${arg}` : ''}`;
+}
+function lezCardHtml(anno, l) {
+  const titolo = lezioneTitolo(l);
+  return `
+    <div class="lez-card ${lezioneStatoTempo(l)}" data-anno="${escHtml(anno)}" data-id="${l.id}" style="${clsStyle(l.classe)}" title="${escHtml([lezioneTesta(l), titolo].filter(Boolean).join('\n'))}">
+      <div class="lc-classe">${escHtml(lezioneTesta(l))}</div>
+      ${titolo ? `<div class="lc-arg">${escHtml(titolo)}</div>` : ''}
+    </div>`;
+}
+function lezioneStatoTempo(l) {
+  const oggi = todayISO();
+  if (!l.data) return '';
+  if (l.data < oggi) return 'is-done';
+  if (l.data > oggi) return 'is-planned';
+  const p = (orarioConfigForDate(annoFromData(oggi), oggi)?.periodi || {})[l.ora];
+  if (!p?.inizio || !p?.fine) return 'is-planned';
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
+  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+  if (nowMin > toMin(p.fine)) return 'is-done';
+  if (nowMin >= toMin(p.inizio)) return 'is-now';
+  return 'is-planned';
+}
 function fillDashOggi(elId, items, anno, titoloFn, testoFn, emptyText, oraLabelFn) {
   const el = document.getElementById(elId);
-  if (!items.length) { el.innerHTML = `<p class="stat-sub" style="padding:4px 0 8px">${emptyText}</p>`; return; }
-  el.innerHTML = items.map(l => dashItemRow(l, titoloFn(l), testoFn(l), oraLabelFn ? oraLabelFn(l) : (l.ora ? `${l.ora}ª` : ''))).join('');
+  if (!items.length) { el.innerHTML = `<p class="dash-empty">${emptyText}</p>`; return; }
+  const conStato = elId === 'dash-lezioni-oggi';
+  el.innerHTML = items.map(l => dashItemRow(l, titoloFn(l), testoFn(l), oraLabelFn ? oraLabelFn(l) : (l.ora ? `${l.ora}ª` : ''),
+    conStato ? lezioneStatoTempo(l) : '')).join('');
   el.querySelectorAll('.dash-item').forEach(div => div.addEventListener('click', () => openLezione(anno, div.dataset.id)));
 }
 // Una lezione è una "verifica"/"interrogazione" se lo dice il campo tipo
@@ -916,10 +1589,60 @@ function fillDashVerificheArrivo(elId, items, anno, emptyText) {
   if (!items.length) { el.innerHTML = `<p class="stat-sub" style="padding:4px 0 8px">${emptyText}</p>`; return; }
   const oggi = todayISO();
   el.innerHTML = items.map(l => dashItemRow(l,
-    `${lezioneTipoEffettivo(l) === 'verifica' ? 'Verifica' : 'Interrogazione'}${l.argomento ? ' · ' + l.argomento : ''}`,
+    // "Verifica" davanti all'argomento solo se l'argomento non lo dice già
+    (l.argomento && /verifica|interrogazion/i.test(l.argomento)) ? l.argomento
+      : `${lezioneTipoEffettivo(l) === 'verifica' ? 'Verifica' : 'Interrogazione'}${l.argomento ? ' · ' + l.argomento : ''}`,
     '',
     l.data === oggi ? 'Oggi' : fmtData(l.data))).join('');
   el.querySelectorAll('.dash-item').forEach(div => div.addEventListener('click', () => openLezione(anno, div.dataset.id)));
+  // Righe intere, mai tagliate: le prime 5, le altre dietro "+N altre"
+  const MAX = 5;
+  const rows = [...el.querySelectorAll('.dash-item')];
+  if (rows.length > MAX) {
+    rows.slice(MAX).forEach(r => r.classList.add('hidden'));
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'btn-link dash-more';
+    more.textContent = `+${rows.length - MAX} altre`;
+    more.addEventListener('click', () => { rows.forEach(r => r.classList.remove('hidden')); more.remove(); });
+    el.appendChild(more);
+  }
+}
+// Una fascia per ora, con il colore e il nome della classe. Sotto, una linea dice a che
+// punto è l'ora: piena se è passata, a metà se è in corso, vuota se deve
+// ancora venire. È un riassunto visivo della lista sotto, quindi i lettori di
+// schermo la saltano.
+function renderDayStrip(lezioni) {
+  const el = document.getElementById('day-strip');
+  const conOra = lezioni.filter(l => +l.ora);
+  el.classList.toggle('hidden', !conOra.length);
+  if (!conOra.length) { el.innerHTML = ''; return; }
+  const oggi = todayISO();
+  const periodi = orarioConfigForDate(annoFromData(oggi), oggi)?.periodi || {};
+  // Dalla prima all'ultima ora di lezione, ma mai meno di cinque fasce
+  const ore = conOra.map(l => +l.ora);
+  const ultima = Math.max(5, ...ore);
+  const prima = Math.min(Math.min(...ore), ultima - 4);
+  const nOre = ultima - prima + 1;
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
+  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+  el.setAttribute('aria-hidden', 'true');
+  el.style.setProperty('--slots', nOre);
+  el.innerHTML = [...Array(nOre)].map((_, i) => {
+    const ora = prima + i, p = periodi[ora];
+    const l = conOra.find(x => +x.ora === ora);
+    let pct = 0;
+    if (p?.inizio && p?.fine) {
+      const a = toMin(p.inizio), b = toMin(p.fine);
+      pct = Math.max(0, Math.min(100, (nowMin - a) / Math.max(1, b - a) * 100));
+    }
+    const stato = l ? lezioneStatoTempo(l) : '';
+    return `<div class="ds-slot ${stato} ${l ? '' : 'is-free'}" ${l ? `style="${clsStyle(l.classe)}"` : ''}>
+      <div class="ds-block">${l ? escHtml(l.classe || 'Lezione') : ''}</div>
+      <div class="ds-time"><span style="width:${pct.toFixed(0)}%"></span></div>
+      <div class="ds-lab"><b>${l ? `${ora}ª` : 'Libera'}</b><span>${escHtml(p?.inizio || '')}</span></div>
+    </div>`;
+  }).join('');
 }
 function renderDashboardOggi() {
   const oggi = todayISO();
@@ -938,6 +1661,7 @@ function renderDashboardOggi() {
     .sort((a, b) => a.data === b.data ? (+a.ora || 0) - (+b.ora || 0) : a.data.localeCompare(b.data))
     .slice(0, 20);
 
+  renderDayStrip(lezOggi);
   fillDashOggi('dash-lezioni-oggi', lezOggi, anno, l => l.argomento || 'Lezione', l => l.compiti, 'Nessuna lezione registrata per oggi.');
   fillDashOggi('dash-compiti-scadenza-oggi', scadenzaOggi, anno, l => l.argomento || 'Lezione', l => l.compiti, 'Nessun compito in scadenza oggi.', l => fmtData(l.data));
   fillDashVerificheArrivo('dash-verifiche-arrivo', verificheArrivo, anno, 'Nessuna verifica o interrogazione in programma.');
@@ -955,7 +1679,7 @@ function renderDashboardTodo() {
   el.innerHTML = aperti.map(t => `
     <div class="dash-item" data-id="${t.id}">
       <div class="dash-item-top">
-        <span class="todo-pill" style="--todo-color:${todoStatoColor(t.stato)}">${escHtml(todoStatoLabel(t.stato))}</span>
+        <span class="todo-pill">${mkHtml('todo-' + t.stato)}${escHtml(todoStatoLabel(t.stato))}</span>
         ${t.scadenza ? `<span class="stat-sub ${todoScadCls(t)}">${fmtData(t.scadenza)}</span>` : ''}
       </div>
       <div class="dash-item-text">${escHtml(t.titolo)}</div>
@@ -971,7 +1695,6 @@ function renderDashboardTodo() {
 // prossimi 14 giorni, oppure degli eventi del giorno cliccato. Legge sempre
 // gli anni scolastici reali toccati dall'intervallo, non il filtro Anno in
 // alto: il calendario guarda le date vere.
-const DASH_KIND_COLOR = { colloquio: 'var(--accent-blue)', appuntamento: 'var(--accent-amber)', uscita: 'var(--accent-green)' };
 const MINI_CAL_DOW = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 let dashCalRef = null;      // primo giorno del mese mostrato (ISO)
 let dashCalSelected = null; // giorno cliccato (ISO) o null = prossimi 14 giorni
@@ -1028,10 +1751,11 @@ function renderDashboardCalendario() {
     const d = addDays(gridStart, i);
     const iso = toISO(d);
     const kinds = [...(kindsByDay[iso] || [])];
-    const cls = [d.getMonth() !== month && 'outside', iso === oggi && 'today', iso === dashCalSelected && 'selected'].filter(Boolean).join(' ');
-    cells += `<button type="button" class="mini-cal-day ${cls}" data-date="${iso}">
+    const vac = vacanzaDi(iso);
+    const cls = [d.getMonth() !== month && 'outside', iso === oggi && 'today', iso === dashCalSelected && 'selected', vac && 'is-vacanza'].filter(Boolean).join(' ');
+    cells += `<button type="button" class="mini-cal-day ${cls}" data-date="${iso}" ${vac ? `title="${escHtml(vacanzaLabel(vac))}"` : ''}>
       ${d.getDate()}
-      <span class="mini-cal-dots">${kinds.map(k => `<i style="--dot-color:${DASH_KIND_COLOR[k]}"></i>`).join('')}</span>
+      <span class="mini-cal-dots">${kinds.map(k => `${mkHtml(k)}<span class="sr-only">${k}</span>`).join('')}</span>
     </button>`;
   }
   const grid = document.getElementById('dash-cal-grid');
@@ -1059,9 +1783,9 @@ function renderDashboardCalendario() {
     return `
     <div class="dash-item" data-kind="${it.kind}" data-anno="${escHtml(it.anno)}" data-id="${it.id}">
       <div class="dash-item-top">
-        ${whenLabel ? `<span class="dash-item-ora">${escHtml(whenLabel)}</span>` : ''}
+        ${whenLabel ? `<span class="dash-item-ora">${escHtml(whenLabel)}</span>` : ''}${mkHtml(it.kind)}
         <span class="dash-item-titolo">${escHtml(it.titolo)}</span>
-        <span class="mat-chip" style="--mat-color:${DASH_KIND_COLOR[it.kind]}">${escHtml(it.tipoLabel)}</span>
+        ${it.tipoLabel && it.tipoLabel !== it.titolo ? `<span class="mat-chip">${escHtml(it.tipoLabel)}</span>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -1080,9 +1804,6 @@ document.getElementById('dash-cal-prev').addEventListener('click', () => dashCal
 document.getElementById('dash-cal-next').addEventListener('click', () => dashCalShiftMonth(1));
 document.getElementById('dash-cal-list-reset').addEventListener('click', () => { dashCalSelected = null; renderDashboardCalendario(); });
 
-// Colori dei tipi di voto nel grafico "Verifiche per classe"
-const TIPO_VOTO_COLORS = { scritto: '#5b9bff', orale: '#ffb400', pratico: '#2ecc71' };
-
 function renderDashboard() {
   dashInitGrid();
   const list = filtered();
@@ -1092,15 +1813,15 @@ function renderDashboard() {
   const pctSuff = allGrades.length ? Math.round(suff / allGrades.length * 100) : 0;
 
   const stats = [
-    { label: 'Alunni', value: list.length, sub: state.klass === 'all' ? 'tutte le classi' : `classe ${state.klass}`, accent: 'var(--accent-blue)' },
-    { label: 'Media generale', value: fmt(media), sub: `${allGrades.length} voti`, accent: 'var(--accent-green)' },
-    { label: 'Sufficienze', value: `${pctSuff}%`, sub: `${suff}/${allGrades.length} voti ≥ 6`, accent: 'var(--accent-amber)' },
-    { label: 'Anni tracciati', value: allYears(list).length, sub: state.year === 'all' ? 'storico completo' : state.year, accent: 'var(--accent-red)' },
+    { label: 'Alunni', value: list.length, sub: state.klass === 'all' ? 'tutte le classi' : `classe ${state.klass}` },
+    { label: 'Media generale', value: fmt(media), sub: `${allGrades.length} voti` },
+    { label: 'Sufficienze', value: `${pctSuff}%`, sub: `${suff}/${allGrades.length} voti ≥ 6` },
+    { label: 'Insufficienze', value: allGrades.length - suff, sub: `${allGrades.length - suff}/${allGrades.length} voti sotto il 6`, fail: allGrades.length > suff },
   ];
   document.getElementById('stat-grid').innerHTML = stats.map(s => `
-    <div class="stat-card" style="--stat-accent:${s.accent}">
+    <div class="stat-card">
       <div class="stat-label">${s.label}</div>
-      <div class="stat-value">${s.value}</div>
+      <div class="stat-value ${s.fail ? 'is-fail' : ''}">${s.value}</div>
       <div class="stat-sub">${escHtml(s.sub)}</div>
     </div>`).join('');
 
@@ -1119,9 +1840,10 @@ function renderDashboard() {
     const y = s.anni?.[refYear];
     if (!y?.classe) return;
     const c = (perClasse[y.classe] ||= { voti: [], verifiche: new Map() });
-    Object.values(y.materie || {}).forEach(arr => arr.forEach(g => {
+    Object.entries(y.materie || {}).forEach(([materia, arr]) => arr.forEach(g => {
       c.voti.push(g.voto);
-      if (g.desc && !c.verifiche.has(g.desc)) c.verifiche.set(g.desc, g.tipo || 'scritto');
+      const chiave = verificaKeyOf({ ...g, anno: refYear, materia }, y.classe);
+      if (g.desc && !c.verifiche.has(chiave)) c.verifiche.set(chiave, g.tipo || 'scritto');
     }));
   });
   const classi = Object.keys(perClasse).sort((a, b) => a.localeCompare(b, 'it', { numeric: true }));
@@ -1129,48 +1851,25 @@ function renderDashboard() {
   document.getElementById('dash-chart-media-title').textContent = 'Media per classe' + suffix;
   document.getElementById('dash-chart-verifiche-title').textContent = 'Verifiche per classe' + suffix;
 
-  const tc = themeColors();
-  const base = {
-    responsive: true, maintainAspectRatio: false,
-    plugins: { legend: { display: false } },
-    scales: {
-      y: { ticks: { color: tc.text }, grid: { color: tc.grid } },
-      x: { ticks: { color: tc.text }, grid: { color: tc.grid } },
-    },
-  };
-
-  const medie = classi.map(c => avg(perClasse[c].voti));
-  drawChart('chart-classi-media', {
-    type: 'bar',
-    data: { labels: classi, datasets: [{
-      label: 'Media',
-      data: medie,
-      backgroundColor: medie.map(v => v == null ? tc.grid : v >= 6 ? tc.green : v >= 5 ? tc.amber : tc.red),
-      borderRadius: 6,
-    }] },
-    options: { ...base, scales: { ...base.scales, y: { ...base.scales.y, suggestedMin: 0, suggestedMax: 10 } } },
-  });
-
-  // Barre impilate per tipo (scritto/orale/pratico): quante verifiche e di che genere
-  const tipi = [...new Set(classi.flatMap(c => [...perClasse[c].verifiche.values()]))]
-    .sort((a, b) => Object.keys(TIPO_VOTO_COLORS).indexOf(a) - Object.keys(TIPO_VOTO_COLORS).indexOf(b));
-  drawChart('chart-classi-verifiche', {
-    type: 'bar',
-    data: { labels: classi, datasets: tipi.map(t => ({
-      label: t.charAt(0).toUpperCase() + t.slice(1),
-      data: classi.map(c => [...perClasse[c].verifiche.values()].filter(x => x === t).length),
-      backgroundColor: TIPO_VOTO_COLORS[t] || colorOfName(t),
-      borderRadius: 4,
-    })) },
-    options: {
-      ...base,
-      plugins: { legend: { display: tipi.length > 1, position: 'bottom', labels: { color: tc.text, boxWidth: 10 } } },
-      scales: {
-        x: { ...base.scales.x, stacked: true },
-        y: { ...base.scales.y, stacked: true, beginAtZero: true, ticks: { ...base.scales.y.ticks, precision: 0 } },
-      },
-    },
-  });
+  // Accanto al nome della classe; barra verde se la media è almeno 6, rossa sotto
+  const vuoto = '<p class="stat-sub">Nessun voto con questi filtri.</p>';
+  document.getElementById('dash-media-classi').innerHTML = classi.map(c => {
+    const m = avg(perClasse[c].voti);
+    return `<div class="cmp-row">
+      <div class="cmp-top">${classeChipHtml(c)}<span class="voto ${gradeClass(m)}">${fmt(m)}</span></div>
+      <div class="cmp-bar" aria-hidden="true"><span class="${m == null ? '' : m < 6 ? 'is-low' : 'is-ok'}" style="width:${(m || 0) * 10}%"></span></div>
+    </div>`;
+  }).join('') || vuoto;
+  // Una casella per verifica, con l'iniziale del tipo
+  document.getElementById('dash-verifiche-classi').innerHTML = classi.map(c => {
+    const tipi = [...perClasse[c].verifiche.values()].sort((a, b) => ['scritto', 'orale', 'pratico'].indexOf(a) - ['scritto', 'orale', 'pratico'].indexOf(b));
+    const conta = [['scritto', 'scritte'], ['orale', 'orali'], ['pratico', 'pratiche']]
+      .map(([t, nome]) => [tipi.filter(x => x === t).length, nome]).filter(([n]) => n).map(([n, nome]) => `${n} ${nome}`).join(', ');
+    return `<div class="cmp-row">
+      <div class="cmp-top">${classeChipHtml(c)}<span>${tipi.length}</span></div>
+      <div class="cmp-cells" role="img" aria-label="${escHtml(conta || 'nessuna')}">${tipi.map(t => `<span aria-hidden="true">${escHtml(t.charAt(0).toUpperCase())}</span>`).join('')}</div>
+    </div>`;
+  }).join('') + (classi.length ? '<p class="stat-sub cmp-key">S scritto, O orale, P pratico</p>' : vuoto);
 }
 
 function drawChart(id, config) {
@@ -1191,8 +1890,6 @@ function drawChart(id, config) {
 // che il browser ha già risolto, così drag/resize partono da uno stato
 // esplicito e prevedibile invece che da un mix auto/manuale.
 const DASH_COLS = 4;
-const DASH_ROW_H = 90;
-const DASH_GAP = 14;
 const DASH_LAYOUT_KEY = 'sm-dashboard-layout-v2'; // v2: widget Calendario + grafici per classe
 
 let dashLayout = null;   // { [widgetId]: {x,y,w,h} }
@@ -1274,8 +1971,8 @@ function setDashEditMode(on) {
   if (on) dashFreezeLayout();
 }
 
-function dashResetLayout() {
-  if (!confirm('Ripristinare la disposizione predefinita dei pannelli della dashboard?')) return;
+async function dashResetLayout() {
+  if (!await uiConfirm('Ripristinare la disposizione predefinita dei pannelli della dashboard?')) return;
   localStorage.removeItem(DASH_LAYOUT_KEY);
   dashLayout = dashComputeDefaultLayout();
   dashWidgets().forEach(el => dashApplyWidgetStyle(el, dashLayout[el.dataset.widgetId]));
@@ -1296,14 +1993,19 @@ function dashBeginInteraction(e, type, el) {
   handle.setPointerCapture(e.pointerId);
 
   const gridRect = grid.getBoundingClientRect();
-  const colW = (gridRect.width - DASH_GAP * (DASH_COLS - 1)) / DASH_COLS;
+  // Altezza delle righe e spazi si leggono dal CSS: il trascinamento conta le
+  // stesse celle che si vedono
+  const cs = getComputedStyle(grid);
+  const colGap = parseFloat(cs.columnGap) || 0, rowGap = parseFloat(cs.rowGap) || 0;
+  const rowH = parseFloat(cs.gridAutoRows) || 90;
+  const colW = (gridRect.width - colGap * (DASH_COLS - 1)) / DASH_COLS;
   const id = el.dataset.widgetId;
   const pos = dashLayout[id];
   const elRect = el.getBoundingClientRect();
 
   dashDrag = {
     type, id, el, handle, gridRect,
-    colPitch: colW + DASH_GAP, rowPitch: DASH_ROW_H + DASH_GAP,
+    colPitch: colW + colGap, rowPitch: rowH + rowGap,
     origX: pos.x, origY: pos.y, origW: pos.w, origH: pos.h,
     grabDX: e.clientX - elRect.left, grabDY: e.clientY - elRect.top,
     startClientX: e.clientX, startClientY: e.clientY,
@@ -1454,24 +2156,21 @@ function renderAlunni() {
     const badge = profiloBadge(r.s);
     return `
         <tr class="al-row ${state.alunniSelected.has(r.s.id) ? 'selected' : ''}" data-id="${r.s.id}">
-          <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
           <td>
             <div class="al-name-cell">
-              <div class="al-avatar" style="--card-accent:${colorOf(r.s)}">${escHtml(initials(r.s))}</div>
-              <div class="al-name">${escHtml(r.s.cognome)} ${escHtml(r.s.nome)}</div>
+                            <div class="al-name">${escHtml(r.s.cognome)} ${escHtml(r.s.nome)}</div>
             </div>
           </td>
-          <td class="col-hide-m">${escHtml(r.classe || '—')}</td>
+          ${state.raggruppa.alunni ? '' : `<td class="col-hide-m">${classeChipHtml(r.classe) || '—'}</td>`}
           <td class="col-hide-m">${badge ? `<span class="profilo-badge pb-${r.s.profilo.toLowerCase()} pb-clickable" data-bes-id="${r.s.id}">${escHtml(badge)}</span>` : '<span class="stat-sub">—</span>'}</td>
-          <td class="vt-mono vt-voto ${gradeClass(r.media)}">${fmt(r.media)}</td>
-          <td class="col-hide-m">${r.nVoti}</td>
-          <td class="col-hide-m">${r.nAnni}</td>
+          <td class=""><span class="voto ${gradeClass(r.media)}">${fmt(r.media)}</span></td>
+          <td class="col-hide-m campo-cell"><span class="campo-n">${r.nVoti}</span>${campoSvg(gradesOf(r.s, state.year), false)}</td>
+          <td class="col-hide-m vt-mono">${r.nAnni}</td>
         </tr>`;
   };
   const alunniThead = `
-      <th></th>
       <th class="sortable" data-sort="nome">Alunno${sortIcon('alunni', 'nome')}</th>
-      <th class="col-hide-m sortable" data-sort="classe">Classe${sortIcon('alunni', 'classe')}</th>
+      ${state.raggruppa.alunni ? '' : `<th class="col-hide-m sortable" data-sort="classe">Classe${sortIcon('alunni', 'classe')}</th>`}
       <th class="col-hide-m">Profilo</th>
       <th class="sortable" data-sort="media">Media${sortIcon('alunni', 'media')}</th>
       <th class="col-hide-m sortable" data-sort="voti">Voti${sortIcon('alunni', 'voti')}</th>
@@ -1484,12 +2183,12 @@ function renderAlunni() {
   if (state.raggruppa.alunni) {
     panel.classList.add('hidden');
     groupsWrap.classList.remove('hidden');
-    groupsWrap.innerHTML = groupedTablePanels(records, r => r.classe, alunniThead, alunnoRowHtml);
+    groupsWrap.innerHTML = groupedTablePanels(records, r => r.classe, alunniThead, alunnoRowHtml, 'alunni-table');
     activeContainer = groupsWrap;
   } else {
     panel.classList.remove('hidden');
     groupsWrap.classList.add('hidden'); groupsWrap.innerHTML = '';
-    wrap.innerHTML = `<table class="voti-table"><thead><tr>${alunniThead}</tr></thead><tbody>${records.map(alunnoRowHtml).join('')}</tbody></table>`;
+    wrap.innerHTML = `<table class="voti-table alunni-table"><thead><tr>${alunniThead}</tr></thead><tbody>${records.map(alunnoRowHtml).join('')}</tbody></table>`;
     activeContainer = wrap;
   }
 
@@ -1531,13 +2230,13 @@ document.getElementById('btn-alunni-elimina-bulk').addEventListener('click', asy
   if (!ids.length) return;
   const nomi = ids.map(id => state.students.find(s => s.id === id)).filter(Boolean)
     .map(s => `${s.cognome} ${s.nome}`).join(', ');
-  if (!confirm(`Eliminare ${ids.length} alunn${ids.length === 1 ? 'o' : 'i'} (${nomi}) e tutti i loro voti? L'azione è irreversibile.`)) return;
+  if (!await uiConfirm(`Eliminare ${ids.length} alunn${ids.length === 1 ? 'o' : 'i'} (${nomi}) e tutti i loro voti? L'azione è irreversibile.`)) return;
   try {
     for (const id of ids) await DB.remove(id);
     state.students = state.students.filter(s => !ids.includes(s.id));
     state.alunniSelected.clear();
     renderAll();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // ── Vista Classi ────────────────────────────────────────────────────
@@ -1574,6 +2273,7 @@ function renderClassi() {
     const grades = stu.flatMap(s => Object.values(s.anni[anno].materie || {}).flat().map(g => g.voto));
     return {
       anno, classe, key, stu, grades, media: avg(grades),
+      voti: stu.flatMap(s => Object.values(s.anni[anno].materie || {}).flat()),
       nd: stu.filter(s => (s.profilo || 'ND') === 'ND').length,
       pdp: stu.filter(s => s.profilo === 'PDP').length,
       pei: stu.filter(s => s.profilo === 'PEI').length,
@@ -1599,37 +2299,37 @@ function renderClassi() {
   panel.classList.remove('hidden'); empty.classList.add('hidden');
 
   wrap.innerHTML = `
-  <table class="voti-table">
+  <table class="voti-table classi-table">
     <thead><tr>
       <th class="sortable" data-sort="classe">Classe${sortIcon('classi', 'classe')}</th>
+      <th class="col-hide-m sortable" data-sort="voti">Voti${sortIcon('classi', 'voti')}</th>
       <th class="sortable" data-sort="alunni">Alunni${sortIcon('classi', 'alunni')}</th>
       <th class="col-hide-m sortable" data-sort="nd">ND${sortIcon('classi', 'nd')}</th>
       <th class="col-hide-m sortable" data-sort="pdp">PDP${sortIcon('classi', 'pdp')}</th>
       <th class="col-hide-m sortable" data-sort="pei">PEI${sortIcon('classi', 'pei')}</th>
       <th class="sortable" data-sort="media">Media${sortIcon('classi', 'media')}</th>
-      <th class="col-hide-m sortable" data-sort="voti">Voti${sortIcon('classi', 'voti')}</th>
       <th class="col-hide-m">Materie insegnate</th>
     </tr></thead>
     <tbody>
       ${records.map(r => {
-        const sub = [r.meta.istituto, r.meta.indirizzo, r.anno].filter(Boolean).join(' · ');
         return `
         <tr class="al-row ${state.classiSelected.has(r.key) ? 'selected' : ''}" data-anno="${escHtml(r.anno)}" data-class="${escHtml(r.classe)}" data-key="${escHtml(r.key)}">
           <td>
             <div class="al-name-cell">
               <div>
-                <div class="al-name">Classe ${escHtml(r.classe)}</div>
-                <div class="cl-sub">${escHtml(sub)}</div>
+                <div class="al-name"><span class="cls-block" style="${clsStyle(r.classe)}">${escHtml(r.classe)}</span></div>
+                <div class="cl-sub">${metaHtml([r.meta.istituto, r.meta.indirizzo, r.anno])}</div>
+                ${r.meta.materie.length ? `<div class="cl-sub cl-mat">${escHtml(r.meta.materie.join(', '))}</div>` : ''}
               </div>
             </div>
           </td>
+          <td class="col-hide-m campo-cell"><span class="campo-n">${r.grades.length}</span>${campoSvg(r.voti)}</td>
           <td class="vt-mono">${r.stu.length}</td>
           <td class="col-hide-m vt-mono">${r.nd}</td>
           <td class="col-hide-m vt-mono">${r.pdp}</td>
           <td class="col-hide-m vt-mono">${r.pei}</td>
-          <td class="vt-mono vt-voto ${gradeClass(r.media)}">${fmt(r.media)}</td>
-          <td class="col-hide-m vt-mono">${r.grades.length}</td>
-          <td class="col-hide-m">${r.meta.materie.length ? r.meta.materie.map(mm => `<span class="mat-chip" style="--mat-color:${colorOfMateria(mm)}">${escHtml(mm)}</span>`).join('') : '<span class="stat-sub">—</span>'}</td>
+          <td class=""><span class="voto ${gradeClass(r.media)}">${fmt(r.media)}</span></td>
+          <td class="col-hide-m">${r.meta.materie.length ? r.meta.materie.map(mm => `<span class="mat-chip">${escHtml(mm)}</span>`).join('') : '<span class="stat-sub">—</span>'}</td>
         </tr>`;
       }).join('')}
     </tbody>
@@ -1754,15 +2454,18 @@ function renderClasseDetail(target = classeDetailTarget()) {
   const isAgg = target.mode === 'aggregate';
   const { rows, stu, grades } = classeDetailScope(target);
 
-  document.getElementById('cm-title').textContent = isAgg ? 'Tutte le classi' : `Classe ${target.classe}`;
+  document.getElementById('cm-title').textContent = isAgg ? 'Tutte le classi' : target.classe;
+  // Con una classe sola il nome è già nel blocco colorato
+  document.getElementById('cm-title').classList.toggle('sr-only', !isAgg);
+  setClsBlock('cm-bars', isAgg ? null : target.classe);
   if (isAgg) {
     const parts = [state.istituto !== 'all' ? state.istituto : '', state.year !== 'all' ? state.year : 'tutti gli anni'];
-    document.getElementById('cm-sub').textContent = parts.filter(Boolean).join(' · ');
+    document.getElementById('cm-sub').innerHTML = metaHtml(parts);
   } else {
     const meta = DB.getClasseMeta(target.anno, target.classe);
-    document.getElementById('cm-sub').textContent = [meta.istituto, meta.indirizzo, target.anno].filter(Boolean).join(' · ') || target.anno;
+    document.getElementById('cm-sub').innerHTML = metaHtml([meta.istituto, meta.indirizzo, target.anno]);
   }
-  document.getElementById('cm-media').textContent = `media ${fmt(avg(grades.map(g => g.voto)))} · ${stu.length} alunn${stu.length === 1 ? 'o' : 'i'}`;
+  document.getElementById('cm-media').textContent = `${grades.length} vot${grades.length === 1 ? 'o' : 'i'}`;
 
   // Modifica/promozione/eliminazione richiedono una classe specifica, non un aggregato
   document.getElementById('btn-classe-modifica').classList.toggle('hidden', isAgg);
@@ -1771,7 +2474,7 @@ function renderClasseDetail(target = classeDetailTarget()) {
 
   renderClasseStatCards(stu, grades);
   renderClasseCharts(target, rows, grades);
-  renderClasseVotiGrid(rows);
+  renderClasseVotiGrid(rows, isAgg);
   renderClasseVerifiche(target, stu);
 }
 
@@ -1784,27 +2487,35 @@ function renderClasseStatCards(stu, grades) {
   const orali = grades.filter(g => g.tipo === 'orale').length;
   const insuff = grades.filter(g => g.voto < 6).length;
   const stats = [
-    { label: 'Alunni', value: stu.length, sub: `${pdp} PDP · ${pei} PEI` },
+    { label: 'Media', value: fmt(avg(grades.map(g => g.voto))), sub: 'di tutti i voti' },
+    { label: 'Alunni', value: stu.length, sub: `${pdp} PDP, ${pei} PEI` },
     { label: 'Voti scritti', value: scritti, sub: `su ${grades.length} totali` },
     { label: 'Voti orali', value: orali, sub: `su ${grades.length} totali` },
-    { label: 'Insufficienti', value: insuff, sub: `${grades.length ? Math.round(insuff / grades.length * 100) : 0}% dei voti` },
+    { label: 'Insufficienti', value: insuff, fail: insuff > 0, sub: `${grades.length ? Math.round(insuff / grades.length * 100) : 0}% dei voti` },
   ];
   document.getElementById('cd-stat-grid').innerHTML = stats.map(s => `
     <div class="stat-card">
       <div class="stat-label">${s.label}</div>
-      <div class="stat-value">${s.value}</div>
+      <div class="stat-value ${s.fail ? 'is-fail' : ''}">${s.value}</div>
       <div class="stat-sub">${escHtml(s.sub)}</div>
     </div>`).join('');
 }
 
-// Registro voti: una riga per alunno, una colonna per ciascun voto (in ordine
-// cronologico, non allineate per data fra alunni diversi), ultima colonna la
-// media. Il numero di colonne segue l'alunno con più voti. Materia (esclusiva,
-// una sola alla volta) e Tipologia filtrano solo questa tabella, non i grafici.
-let cdGridRows = []; // cache non filtrata, per rigenerare quando cambia il filtro
-function renderClasseVotiGrid(rows) {
-  cdGridRows = rows;
+// Registro voti: una riga per alunno, una colonna per prova. Una prova è la
+// stessa di Verifiche (classe + descrizione), distinta per materia; i voti
+// senza descrizione si allineano per materia, tipo e data. Un clic sulla
+// testata porta quella prova in primo piano: le altre si restringono a una
+// barra per voto, alta quanto il voto e rossa se è sotto il 6. Con tutte le
+// classi insieme le prove non si corrispondono: lì le colonne restano numerate.
+// Materia (una sola alla volta) e Tipologia filtrano solo questa tabella.
+let cdGridRows = [], cdGridAgg = false; // cache non filtrata, per rigenerare quando cambia il filtro
+function provaKeyOf(g) {
+  return g.desc ? [g.materia, g.desc].join('§') : [g.materia, g.tipo, g.data].join('§§');
+}
+function renderClasseVotiGrid(rows, isAgg = cdGridAgg) {
+  cdGridRows = rows; cdGridAgg = isAgg;
   const wrap = document.getElementById('cd-grid-wrap');
+  const hint = document.getElementById('cd-grid-hint');
 
   const materie = [...new Set(rows.flatMap(r => r.grades.map(g => g.materia)))].sort();
   if (state.registroMateria !== 'all' && !materie.includes(state.registroMateria)) state.registroMateria = 'all';
@@ -1814,24 +2525,64 @@ function renderClasseVotiGrid(rows) {
   selM.value = state.registroMateria;
   document.getElementById('cd-grid-tipo').value = state.registroTipo;
 
-  const filtered = rows.map(r => ({
+  const sorted = rows.map(r => ({
     s: r.s,
     grades: r.grades.filter(g =>
       (state.registroMateria === 'all' || g.materia === state.registroMateria) &&
-      (state.registroTipo === 'all' || g.tipo === state.registroTipo)),
-  }));
+      (state.registroTipo === 'all' || g.tipo === state.registroTipo))
+      .sort((a, b) => String(a.data).localeCompare(String(b.data))),
+  })).sort((a, b) => `${a.s.cognome} ${a.s.nome}`.localeCompare(`${b.s.cognome} ${b.s.nome}`));
 
-  const sorted = filtered
-    .map(r => ({ s: r.s, grades: [...r.grades].sort((a, b) => (a.data > b.data ? 1 : -1)) }))
-    .sort((a, b) => `${a.s.cognome} ${a.s.nome}`.localeCompare(`${b.s.cognome} ${b.s.nome}`));
-  const maxN = sorted.reduce((m, r) => Math.max(m, r.grades.length), 0);
-  if (!maxN) { wrap.innerHTML = '<p class="stat-sub" style="padding:12px">Nessun voto con questi filtri.</p>'; return; }
+  // Colonne: le prove in ordine di data, oppure 1…N con tutte le classi insieme
+  const prove = new Map();
+  sorted.forEach(r => r.grades.forEach((g, i) => {
+    const key = isAgg ? String(i + 1) : provaKeyOf(g);
+    const p = prove.get(key) || { key, n: i + 1, data: g.data, materia: g.materia, tipo: g.tipo, desc: g.desc || '', voti: [], per: new Map() };
+    if (g.data < p.data) p.data = g.data;
+    p.voti.push(g.voto);
+    // Più voti dello stesso alunno nella stessa prova: si mostrano tutti
+    p.per.set(r.s.id, [...(p.per.get(r.s.id) || []), g]);
+    prove.set(key, p);
+  }));
+  const cols = [...prove.values()];
+  if (isAgg) cols.sort((a, b) => a.n - b.n); else cols.sort((a, b) => a.data.localeCompare(b.data));
+  if (!cols.length) { hint.textContent = ''; wrap.innerHTML = '<p class="stat-sub">Nessun voto con questi filtri.</p>'; return; }
+  const focus = !isAgg && cols.some(c => c.key === state.registroFocus) ? state.registroFocus : null;
+  state.registroFocus = focus;
+  // Sul telefono le colonne dei voti sono nascoste: si aprono dalla riga
+  hint.innerHTML = `<span class="reg-hint-d">${isAgg ? 'Le colonne sono i voti di ogni alunno in ordine di data.'
+    : focus ? 'Un clic sulla stessa prova, o Esc, riporta tutti i voti in vista.' : 'Un clic su una prova la porta in primo piano.'}</span><span class="reg-hint-m">Tocca un alunno per vedere tutti i suoi voti.</span>`;
+
+  // Con più materie la stessa prova può comparire due volte: si aggiunge la materia
+  const conMateria = state.registroMateria === 'all' && materie.length > 1;
+  const titolo = c => c.desc || `${c.tipo.charAt(0).toUpperCase() + c.tipo.slice(1)}`;
+  const thHtml = c => {
+    if (isAgg) return `<th class="col-hide-m vt-mono">${c.n}</th>`;
+    const on = c.key === focus;
+    const info = [titolo(c), c.materia, fmtData(c.data)].join(' · ');
+    return `<th class="col-hide-m reg-col ${on ? 'is-focus' : ''}"${on ? ' aria-sort="none"' : ''}>
+      <button type="button" class="reg-head" data-prova="${escHtml(c.key)}" aria-pressed="${on}" title="${escHtml(info)}" aria-label="${escHtml(info)}">
+        <span class="reg-date">${escHtml(fmtDateShort(c.data))}</span>
+        ${on ? `<span class="reg-title">${escHtml(titolo(c))}</span><span class="reg-avg">${escHtml(c.materia)}, media ${fmt(avg(c.voti))}</span>` : `<span class="reg-title">${escHtml(titolo(c))}${conMateria ? `, ${escHtml(c.materia)}` : ''}</span>`}
+      </button></th>`;
+  };
+  const tdHtml = (c, r) => {
+    const gg = c.per.get(r.s.id) || [];
+    const on = c.key === focus;
+    const tip = gg.map(g => [fmtData(g.data), g.materia, g.desc].filter(Boolean).join(' · ')).join(' / ');
+    if (!gg.length) return `<td class="col-hide-m reg-cell ${on ? 'is-focus' : ''}">${focus && !on ? '' : '–'}</td>`;
+    if (focus && !on) return `<td class="col-hide-m reg-cell is-far" title="${escHtml(tip)}">${gg.map(g => `<i class="reg-tick ${g.voto < 6 ? 'is-low' : 'is-ok'}" style="height:${Math.max(1, Math.round(g.voto * 2))}px"></i>`).join('')}<span class="sr-only">${gg.map(g => fmt(g.voto)).join(', ')}</span></td>`;
+    const voti = gg.map(g => `<span class="voto ${gradeClass(g.voto)}">${fmt(g.voto)}</span>`).join(' ');
+    return on
+      ? `<td class="col-hide-m reg-cell is-focus" title="${escHtml(tip)}"><div class="reg-focus-cell">${voti}<span class="reg-bar" aria-hidden="true"><span class="${gg[0].voto < 6 ? 'is-low' : 'is-ok'}" style="width:${gg[0].voto * 10}%"></span></span></div></td>`
+      : `<td class="col-hide-m reg-cell" title="${escHtml(tip)}">${voti}</td>`;
+  };
 
   wrap.innerHTML = `
-  <table class="voti-table">
+  <table class="voti-table reg-table ${focus ? 'has-focus' : ''}">
     <thead><tr>
       <th>Alunno</th>
-      ${[...Array(maxN)].map((_, i) => `<th class="col-hide-m vt-mono">${i + 1}</th>`).join('')}
+      ${cols.map(thHtml).join('')}
       <th>Media</th>
     </tr></thead>
     <tbody>
@@ -1839,21 +2590,37 @@ function renderClasseVotiGrid(rows) {
         const media = avg(r.grades.map(g => g.voto));
         return `<tr>
           <td>${escHtml(r.s.cognome)} ${escHtml(r.s.nome)}</td>
-          ${[...Array(maxN)].map((_, i) => {
-            const g = r.grades[i];
-            return `<td class="col-hide-m vt-mono vt-voto ${g ? gradeClass(g.voto) : ''}" ${g ? `title="${escHtml(fmtData(g.data))} · ${escHtml(g.materia)}"` : ''}>${g ? fmt(g.voto) : '—'}</td>`;
-          }).join('')}
-          <td class="vt-mono vt-voto ${gradeClass(media)}">${fmt(media)}</td>
+          ${cols.map(c => tdHtml(c, r)).join('')}
+          <td class="reg-media"><span class="voto ${gradeClass(media)}">${fmt(media)}</span></td>
         </tr>`;
       }).join('')}
     </tbody>
   </table>`;
-  // Con tanti voti la tabella diventa larghissima: in mobile le colonne dei
+  wrap.querySelectorAll('[data-prova]').forEach(b => b.addEventListener('click', () => {
+    const key = b.dataset.prova;
+    setRegistroFocus(state.registroFocus === key ? null : key, key);
+  }));
+  // Con tante prove la tabella diventa larghissima: in mobile le colonne dei
   // singoli voti si nascondono (.col-hide-m) e la riga diventa espandibile
   wrap.querySelectorAll('tbody tr').forEach(row => row.addEventListener('click', () => {
     if (isMobileWidth()) toggleRowExpand(row);
   }));
 }
+function setRegistroFocus(key, focusBtn) {
+  const wrap = document.getElementById('cd-grid-wrap');
+  const left = wrap.scrollLeft;
+  state.registroFocus = key;
+  renderClasseVotiGrid(cdGridRows);
+  wrap.scrollLeft = left;
+  // Il pulsante premuto è stato ridisegnato: il fuoco torna lì
+  const b = [...wrap.querySelectorAll('[data-prova]')].find(x => x.dataset.prova === focusBtn);
+  if (b) { b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || state.view !== 'classe-detail' || !state.registroFocus) return;
+  if (document.querySelector('.dlg-overlay, .modal-overlay:not(.hidden)')) return;
+  setRegistroFocus(null, state.registroFocus);
+});
 document.getElementById('cd-grid-materia').addEventListener('change', e => {
   state.registroMateria = e.target.value;
   renderClasseVotiGrid(cdGridRows);
@@ -1868,34 +2635,26 @@ function renderClasseCharts(target = classeDetailTarget(), rows, grades) {
   if (!rows || !grades) ({ rows, grades } = classeDetailScope(target));
   const tc = themeColors();
   const base = {
-    responsive: true, maintainAspectRatio: false,
-    plugins: { legend: { display: false } },
-    scales: {
-      y: { ticks: { color: tc.text }, grid: { color: tc.grid } },
-      x: { ticks: { color: tc.text }, grid: { color: tc.grid } },
-    },
+    responsive: true, maintainAspectRatio: false, animation: false,
+    plugins: { legend: { display: false }, tooltip: tooltipStyle(tc) },
+    scales: chartScales(tc, { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 4 } }),
   };
 
-  // 1) Sufficienze (ad anello)
-  const suff = grades.filter(g => g.voto >= 6).length;
-  const insuff = grades.length - suff;
-  drawChart('chart-classe-suff', {
-    type: 'doughnut',
-    data: { labels: ['Sufficienti', 'Insufficienti'], datasets: [{ data: [suff, insuff], backgroundColor: [tc.green, tc.red], borderWidth: 0 }] },
-    options: {
-      responsive: true, maintainAspectRatio: false, cutout: '68%',
-      plugins: { legend: { position: 'bottom', labels: { color: tc.text, boxWidth: 10, font: { size: 10 } } } },
-    },
-  });
+  // 1) Il campo: tutti i voti in ordine di data, con la media mobile
+  const nomi = new Map(rows.flatMap(r => r.grades.map(g => [g, `${r.s.cognome} ${r.s.nome}`])));
+  drawCampo('chart-classe-andamento', 'cd-field-note', grades, g => [nomi.get(g), g.materia].filter(Boolean).join(', '));
 
-  // 2) Distribuzione delle medie degli alunni (istogramma)
+  // 2) Sufficienze
+  document.getElementById('cd-suff').innerHTML = ratioHtml(grades);
+
+  // 3) Distribuzione delle medie degli alunni
   const bucketsDef = [
     { label: '<5', test: v => v < 5 },
-    { label: '5-6', test: v => v >= 5 && v < 6 },
-    { label: '6-7', test: v => v >= 6 && v < 7 },
-    { label: '7-8', test: v => v >= 7 && v < 8 },
-    { label: '8-9', test: v => v >= 8 && v < 9 },
-    { label: '9-10', test: v => v >= 9 },
+    { label: '5', test: v => v >= 5 && v < 6 },
+    { label: '6', test: v => v >= 6 && v < 7 },
+    { label: '7', test: v => v >= 7 && v < 8 },
+    { label: '8', test: v => v >= 8 && v < 9 },
+    { label: '9+', test: v => v >= 9 },
   ];
   const medieAlunni = rows
     .map(r => avg(r.grades.map(g => g.voto)))
@@ -1904,49 +2663,34 @@ function renderClasseCharts(target = classeDetailTarget(), rows, grades) {
     type: 'bar',
     data: {
       labels: bucketsDef.map(b => b.label),
-      datasets: [{
-        data: bucketsDef.map(b => medieAlunni.filter(b.test).length),
-        backgroundColor: bucketsDef.map((b, i) => i < 2 ? tc.red : i < 4 ? tc.amber : tc.green),
-        borderRadius: 6,
-      }],
+      datasets: [barsDataset(tc, bucketsDef.map(b => medieAlunni.filter(b.test).length), (_, i) => i > 1)],
     },
     options: base,
-  });
-
-  // 3) Andamento del voto medio nel tempo (per mese)
-  const byMonth = {};
-  grades.forEach(g => {
-    const ym = String(g.data || '').slice(0, 7);
-    if (ym) (byMonth[ym] ||= []).push(g.voto);
-  });
-  const months = Object.keys(byMonth).sort();
-  drawChart('chart-classe-andamento', {
-    type: 'line',
-    data: {
-      labels: months.map(monthLabel),
-      datasets: [{
-        data: months.map(m => avg(byMonth[m])),
-        borderColor: tc.blue, backgroundColor: 'rgba(91,155,255,0.12)',
-        fill: true, tension: 0.3, pointRadius: 4, pointBackgroundColor: tc.blue, borderWidth: 2,
-      }],
-    },
-    options: { ...base, scales: { ...base.scales, y: { ...base.scales.y, suggestedMin: 0, suggestedMax: 10 } } },
   });
 
   // 4) Distribuzione dei voti singoli (1..10)
-  const dbuckets = Array(11).fill(0);
-  grades.forEach(g => { dbuckets[Math.round(g.voto)]++; });
-  drawChart('chart-classe-dist', {
+  drawDistribuzione('chart-classe-dist', grades.map(g => g.voto), tc);
+}
+// Quanti voti per ogni valore da 1 a 10: usata anche in Verifiche e Scheda
+// alunno. Le barre seguono il voto vero, non quello arrotondato: un 5,5 sta
+// nella colonna del 5 e resta pieno, come in tutto il resto dell'app.
+function drawDistribuzione(id, voti, tc = themeColors()) {
+  const buckets = Array(11).fill(0);
+  voti.forEach(v => { buckets[Math.max(1, Math.min(10, Math.floor(v)))]++; });
+  drawChart(id, {
     type: 'bar',
     data: {
       labels: [...Array(10)].map((_, i) => i + 1),
-      datasets: [{
-        data: dbuckets.slice(1, 11),
-        backgroundColor: [...Array(10)].map((_, i) => (i + 1) >= 6 ? tc.green : (i + 1) >= 5 ? tc.amber : tc.red),
-        borderRadius: 5,
-      }],
+      datasets: [barsDataset(tc, buckets.slice(1, 11), (_, i) => i + 1 >= 6)],
     },
-    options: base,
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false }, tooltip: { ...tooltipStyle(tc), callbacks: {
+        title: items => items[0].dataIndex === 9 ? 'Voto 10' : `Da ${items[0].dataIndex + 1} a ${items[0].dataIndex + 1},99`,
+        label: it => `${it.raw} vot${it.raw === 1 ? 'o' : 'i'}`,
+      } } },
+      scales: chartScales(tc, { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 4 } }),
+    },
   });
 }
 
@@ -1987,7 +2731,7 @@ function renderClasseVerifiche(target, stu, elId = 'cd-verifiche-list') {
       <div class="dash-item-top">
         <span class="dash-item-ora">${escHtml(fmtData(l.data))}</span>
         <span class="dash-item-titolo">${escHtml(l.argomento || (tipo === 'verifica' ? 'Verifica' : 'Interrogazione'))}</span>
-        <span class="mat-chip" style="--mat-color:${tipo === 'verifica' ? 'var(--accent-blue)' : 'var(--accent-amber)'}">${tipo === 'verifica' ? 'Verifica' : 'Interrogazione'}</span>
+        <span class="mat-chip">${tipo === 'verifica' ? 'Verifica' : 'Interrogazione'}</span>
       </div>
     </div>`;
   }).join('');
@@ -2012,7 +2756,7 @@ document.getElementById('btn-classe-elimina').addEventListener('click', async ()
   if (target.mode !== 'single') return;
   const { anno, classe } = target;
   const n = state.students.filter(s => s.anni?.[anno]?.classe === classe).length;
-  if (!confirm(`Eliminare la classe ${classe} (${anno})? ${n} alunn${n === 1 ? 'o verrà disiscritto' : 'i verranno disiscritti'} da quell'anno e perderanno i voti registrati in quell'anno. L'azione è irreversibile.`)) return;
+  if (!await uiConfirm(`Eliminare la classe ${classe} (${anno})? ${n} alunn${n === 1 ? 'o verrà disiscritto' : 'i verranno disiscritti'} da quell'anno e perderanno i voti registrati in quell'anno. L'azione è irreversibile.`)) return;
   try {
     await DB.deleteClasse(anno, classe);
     state.students = await DB.all();
@@ -2020,7 +2764,7 @@ document.getElementById('btn-classe-elimina').addEventListener('click', async ()
     buildFilterBar();
     setView('classi');
   } catch (err) {
-    alert('Errore durante l\'eliminazione: ' + err.message);
+    uiAlert('Errore durante l\'eliminazione: ' + err.message);
   }
 });
 
@@ -2039,15 +2783,16 @@ function renderCoordinamento() {
   const ready = target.mode === 'single';
   document.getElementById('coord-empty').classList.toggle('hidden', ready);
   document.getElementById('coord-content').classList.toggle('hidden', !ready);
-  if (!ready) return;
+  if (!ready) { renderClassePick('coord-pick'); return; }
 
   const { anno, classe } = target;
   const { stu } = classeDetailScope(target);
   coordAnno = anno; coordClasse = classe;
 
-  document.getElementById('coord-title').textContent = `Classe ${classe}`;
+  document.getElementById('coord-title').textContent = classe;
+  setClsBlock('coord-bars', classe);
   const meta = DB.getClasseMeta(anno, classe);
-  document.getElementById('coord-sub').textContent = [meta.istituto, meta.indirizzo, anno].filter(Boolean).join(' · ') || anno;
+  document.getElementById('coord-sub').innerHTML = metaHtml([meta.istituto, meta.indirizzo, anno]);
 
   const pdp = stu.filter(s => s.profilo === 'PDP').length;
   const pei = stu.filter(s => s.profilo === 'PEI').length;
@@ -2055,13 +2800,29 @@ function renderCoordinamento() {
     <div class="stat-card">
       <div class="stat-label">Alunni</div>
       <div class="stat-value">${stu.length}</div>
-      <div class="stat-sub">${pdp} PDP · ${pei} PEI</div>
+      <div class="stat-sub">${pdp} PDP, ${pei} PEI</div>
     </div>`;
 
   renderClasseVerifiche(target, stu, 'coord-verifiche-list');
 
   coordData = DB.getCoordinamento(anno, classe);
   renderCoordTables();
+}
+
+// Le classi dell'anno, da scegliere con un clic senza passare dai filtri
+function renderClassePick(elId) {
+  const anno = state.year !== 'all' ? state.year : DB.currentAnno();
+  const el = document.getElementById(elId);
+  el.innerHTML = allClasses(state.students, anno, state.istituto).map(c => `
+    <button type="button" class="pick-item" data-classe="${escHtml(c)}">
+      <span class="cls-block" style="${clsStyle(c)}">${escHtml(c)}</span>
+    </button>`).join('');
+  el.querySelectorAll('.pick-item').forEach(b => b.addEventListener('click', () => {
+    state.year = anno;
+    state.klass = b.dataset.classe;
+    buildFilterBar();
+    renderView();
+  }));
 }
 
 function coordRosterOf() { return cmRosterOf(coordAnno, coordClasse); }
@@ -2074,7 +2835,7 @@ function renderCoordTables() {
   const list = document.getElementById('coord-tables-list');
   const stu = coordRosterOf();
   if (!coordData.tables.length) {
-    list.innerHTML = '<p class="stat-sub" style="padding:4px 0">Nessuna tabella ancora: creane una con "+ Tabella".</p>';
+    list.innerHTML = '<p class="stat-sub" style="padding:4px 0">Nessuna tabella ancora: creane una con "Nuova tabella".</p>';
     return;
   }
   list.innerHTML = coordData.tables.map(t => coordTableCardHtml(t, stu)).join('');
@@ -2190,7 +2951,7 @@ async function coordRemoveColumn(tableId, colId) {
   if (!table) return;
   const col = table.columns.find(c => c.id === colId);
   if (!col) return;
-  if (!confirm(`Eliminare la colonna "${col.nome}"? I dati inseriti in questa colonna andranno persi.`)) return;
+  if (!await uiConfirm(`Eliminare la colonna "${col.nome}"? I dati inseriti in questa colonna andranno persi.`)) return;
   table.columns = table.columns.filter(c => c.id !== colId);
   Object.values(table.values).forEach(v => { delete v[colId]; });
   await coordPersist();
@@ -2206,7 +2967,7 @@ async function coordRenameTable(tableId, value) {
 async function coordRemoveTable(tableId) {
   const table = coordData.tables.find(t => t.id === tableId);
   if (!table) return;
-  if (!confirm(`Eliminare la tabella "${table.nome}"? Tutti i dati inseriti andranno persi.`)) return;
+  if (!await uiConfirm(`Eliminare la tabella "${table.nome}"? Tutti i dati inseriti andranno persi.`)) return;
   coordData.tables = coordData.tables.filter(t => t.id !== tableId);
   coordExpanded.delete(tableId);
   await coordPersist();
@@ -2225,7 +2986,7 @@ document.getElementById('coord-add-table-btn').addEventListener('click', async (
 });
 
 // ── Progettazione: Progetti/Educazione civica/CLIL di tutte le classi
-// (dell'anno in filtro) affiancate in colonne, per un colpo d'occhio
+// (dell'anno in filtro), affiancate in colonne o in elenco, per un colpo d'occhio
 // d'insieme — testo libero, salvataggio automatico al blur di ogni campo
 const PROG_FIELDS = [
   { key: 'progetti', label: 'Progetti' },
@@ -2239,26 +3000,49 @@ function renderProgettazione() {
     `Anno ${anno}${state.year === 'all' ? ' (imposta il filtro Anno in alto per cambiarlo)' : ''}`;
   document.getElementById('progettazione-empty').classList.toggle('hidden', !!classi.length);
   const board = document.getElementById('progettazione-board');
-  if (!classi.length) { board.innerHTML = ''; return; }
+  const elenco = document.getElementById('progettazione-elenco');
+  const inElenco = state.progView === 'elenco';
+  document.querySelectorAll('#prog-view-toggle .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.pv === state.progView));
+  board.classList.toggle('hidden', inElenco);
+  elenco.classList.toggle('hidden', !inElenco);
+  board.innerHTML = ''; elenco.innerHTML = '';
+  if (!classi.length) return;
+  const campo = (classe, f, data) => `<textarea class="vf-input prog-field" data-classe="${escHtml(classe)}" data-field="${f.key}" placeholder="—" aria-label="${f.label}, ${escHtml(classe)}">${escHtml(data[f.key] || '')}</textarea>`;
+  if (inElenco) {
+    elenco.innerHTML = `
+    <table class="voti-table prog-table">
+      <thead><tr><th>Classe</th>${PROG_FIELDS.map(f => `<th>${f.label}</th>`).join('')}</tr></thead>
+      <tbody>${classi.map(classe => {
+        const data = DB.getProgettazione(anno, classe);
+        return `<tr><td>${classeChipHtml(classe)}</td>${PROG_FIELDS.map(f => `<td data-label="${f.label}">${campo(classe, f, data)}</td>`).join('')}</tr>`;
+      }).join('')}</tbody>
+    </table>`;
+  } else {
   board.innerHTML = classi.map(classe => {
     const data = DB.getProgettazione(anno, classe);
     return `
     <div class="prog-col">
-      <div class="prog-col-head" style="--cls-color:${colorOfClasse(classe)}">${escHtml(classe)}</div>
+      <h3 class="prog-col-head"><span class="cls-block" style="${clsStyle(classe)}">${escHtml(classe)}</span></h3>
       ${PROG_FIELDS.map(f => `
         <label class="vf-label">${f.label}
-          <textarea class="vf-input prog-field" data-classe="${escHtml(classe)}" data-field="${f.key}" placeholder="—">${escHtml(data[f.key] || '')}</textarea>
+          ${campo(classe, f, data)}
         </label>`).join('')}
     </div>`;
   }).join('');
-  board.querySelectorAll('.prog-field').forEach(ta => ta.addEventListener('change', async () => {
+  }
+  (inElenco ? elenco : board).querySelectorAll('.prog-field').forEach(ta => ta.addEventListener('change', async () => {
     const classe = ta.dataset.classe;
     const current = DB.getProgettazione(anno, classe);
     const updated = { ...current, [ta.dataset.field]: ta.value.trim() };
     try { await DB.saveProgettazione(anno, classe, updated); }
-    catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+    catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
   }));
 }
+
+document.querySelectorAll('#prog-view-toggle .seg-btn').forEach(b => b.addEventListener('click', () => {
+  state.progView = b.dataset.pv;
+  renderProgettazione();
+}));
 
 // ── Promozione classe (singola e di gruppo) ──────────────────────────
 const promoOverlay = document.getElementById('promo-overlay');
@@ -2272,7 +3056,7 @@ document.getElementById('promo-cancel').addEventListener('click', closePromo);
 function openPromoSingola(anno, classe) {
   const nextClasse = nextClasseOf(classe);
   if (!nextClasse) {
-    alert(`"${classe}" è già una quinta (o la classe non inizia con un numero): non può essere promossa oltre. Gli alunni probabilmente si diplomano.`);
+    uiAlert(`"${classe}" è già una quinta (o la classe non inizia con un numero): non può essere promossa oltre. Gli alunni probabilmente si diplomano.`);
     return;
   }
   const nextAnno = nextAnnoOf(anno);
@@ -2304,7 +3088,7 @@ function openPromoBulk(pairs) {
     if (!nextClasse) { skipped.push(classe); return; }
     targets.push({ anno, classe, nextAnno: nextAnnoOf(anno), nextClasse });
   });
-  if (!targets.length) { alert('Nessuna delle classi selezionate può essere promossa (già quinte).'); return; }
+  if (!targets.length) { uiAlert('Nessuna delle classi selezionate può essere promossa (già quinte).'); return; }
 
   document.getElementById('promo-title').textContent = `Promuovi ${targets.length} class${targets.length === 1 ? 'e' : 'i'}`;
   document.getElementById('promo-body').innerHTML = `
@@ -2334,9 +3118,9 @@ document.getElementById('promo-confirm').addEventListener('click', async () => {
     closePromo();
     state.classiSelected.clear();
     renderAll();
-    alert(`Promossi ${totale} alunni.`);
+    uiAlert(`Promossi ${totale} alunni.`);
   } catch (err) {
-    alert('Errore durante la promozione: ' + err.message);
+    uiAlert('Errore durante la promozione: ' + err.message);
   } finally {
     btn.disabled = false;
   }
@@ -2379,14 +3163,14 @@ document.getElementById('btn-classi-promuovi-bulk').addEventListener('click', ()
 document.getElementById('btn-classi-elimina-bulk').addEventListener('click', async () => {
   const pairs = [...state.classiSelected].map(k => { const [anno, classe] = k.split('|'); return { anno, classe }; });
   if (!pairs.length) return;
-  if (!confirm(`Eliminare ${pairs.length} class${pairs.length === 1 ? 'e' : 'i'} (${pairs.map(p => `${p.classe} ${p.anno}`).join(', ')})? Gli alunni verranno disiscritti e perderanno i voti di quegli anni. L'azione è irreversibile.`)) return;
+  if (!await uiConfirm(`Eliminare ${pairs.length} class${pairs.length === 1 ? 'e' : 'i'} (${pairs.map(p => `${p.classe} ${p.anno}`).join(', ')})? Gli alunni verranno disiscritti e perderanno i voti di quegli anni. L'azione è irreversibile.`)) return;
   try {
     for (const p of pairs) await DB.deleteClasse(p.anno, p.classe);
     state.students = await DB.all();
     state.classiSelected.clear();
     renderAll();
   } catch (err) {
-    alert('Errore durante l\'eliminazione: ' + err.message);
+    uiAlert('Errore durante l\'eliminazione: ' + err.message);
   }
 });
 
@@ -2414,7 +3198,7 @@ async function inlineUpdateGrade(sid, anno, materia, gradeId, field, value) {
   const attrs = { voto: g.voto, data: g.data, tipo: g.tipo, desc: g.desc, commento: g.commento };
   if (field === 'voto') {
     const v = parseVotoArgo(value);
-    if (!Number.isFinite(v)) { alert('Voto non valido.'); renderAll(); return; }
+    if (!Number.isFinite(v)) { uiAlert('Voto non valido.'); renderAll(); return; }
     attrs.voto = v;
   } else {
     attrs[field] = value;
@@ -2423,7 +3207,7 @@ async function inlineUpdateGrade(sid, anno, materia, gradeId, field, value) {
     DB.editGrade(s, anno, materia, gradeId, anno, materia, attrs);
     await DB.put(s);
     renderAll();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 }
 
 function renderVoti() {
@@ -2437,6 +3221,8 @@ function renderVoti() {
     voto: r => r.g.voto, tipo: r => r.g.tipo,
   });
   document.getElementById('voti-count').textContent = `${rows.length} voti`;
+  document.querySelectorAll('#voti-view-toggle .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.vv === state.votiView));
+  document.querySelector('.btn-raggruppa[data-rg="voti"]').classList.toggle('hidden', state.votiView === 'prove');
 
   const visibleKeys = new Set(rows.map(({ s, g }) => votiRowKey(s, g)));
   [...state.votiSelected].forEach(k => { if (!visibleKeys.has(k)) state.votiSelected.delete(k); });
@@ -2449,23 +3235,27 @@ function renderVoti() {
   if (!rows.length) {
     wrap.innerHTML = ''; panel.classList.add('hidden');
     groupsWrap.classList.add('hidden'); groupsWrap.innerHTML = '';
+    document.getElementById('voti-prove').innerHTML = '';
     empty.classList.remove('hidden');
     return;
   }
   empty.classList.add('hidden');
   syncRaggruppaBtn('voti');
+  const proveWrap = document.getElementById('voti-prove');
+  const perProva = state.votiView === 'prove';
+  proveWrap.classList.toggle('hidden', !perProva);
+  if (!perProva) proveWrap.innerHTML = '';
 
   const votoRowHtml = ({ s, g }) => {
     const key = votiRowKey(s, g);
     const classe = classeOf(s, g.anno) || '';
     return `
       <tr class="row-selectable ${state.votiSelected.has(key) ? 'selected' : ''}" data-key="${escHtml(key)}" data-sid="${s.id}" data-anno="${escHtml(g.anno)}" data-mat="${escHtml(g.materia)}" data-gid="${g.id}">
-        <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
         <td><input type="date" class="vf-input voti-field" data-f="data" value="${escHtml(g.data)}"/></td>
         <td class="vt-stu" data-open="${s.id}">${escHtml(s.cognome)} ${escHtml(s.nome)}</td>
-        <td class="col-hide-m">${escHtml(classe || '—')}</td>
+        <td class="col-hide-m">${classeChipHtml(classe) || '—'}</td>
         <td>${escHtml(g.materia)}</td>
-        <td><input class="vf-input voti-field" data-f="voto" list="voto-list" value="${fmt(g.voto)}"/></td>
+        <td><input class="vf-input voti-field ${gradeClass(g.voto)}" data-f="voto" list="voto-list" value="${fmt(g.voto)}" aria-label="Voto"/></td>
         <td class="col-hide-m">
           <select class="vf-input voti-field" data-f="tipo">
             <option value="scritto" ${g.tipo === 'scritto' ? 'selected' : ''}>Scritto</option>
@@ -2477,7 +3267,6 @@ function renderVoti() {
       </tr>`;
   };
   const votiThead = `
-      <th></th>
       <th class="sortable" data-sort="data">Data${sortIcon('voti', 'data')}</th>
       <th class="sortable" data-sort="alunno">Alunno${sortIcon('voti', 'alunno')}</th>
       <th class="col-hide-m sortable" data-sort="classe">Classe${sortIcon('voti', 'classe')}</th>
@@ -2486,7 +3275,12 @@ function renderVoti() {
       <th class="col-hide-m sortable" data-sort="tipo">Tipo${sortIcon('voti', 'tipo')}</th>
       <th class="col-hide-m">Descrizione</th>`;
   let activeContainer;
-  if (state.raggruppa.voti) {
+  if (perProva) {
+    panel.classList.add('hidden'); wrap.innerHTML = '';
+    groupsWrap.classList.add('hidden'); groupsWrap.innerHTML = '';
+    proveWrap.innerHTML = votiProveHtml(rows);
+    activeContainer = proveWrap;
+  } else if (state.raggruppa.voti) {
     panel.classList.add('hidden');
     groupsWrap.classList.remove('hidden');
     groupsWrap.innerHTML = groupedTablePanels(rows, r => classeOf(r.s, r.g.anno), votiThead, votoRowHtml);
@@ -2499,17 +3293,17 @@ function renderVoti() {
   }
 
   activeContainer.querySelectorAll('.voti-field').forEach(inp => inp.addEventListener('change', () => {
-    const row = inp.closest('tr');
+    const row = inp.closest('[data-key]');
     const { sid, anno, mat, gid } = row.dataset;
     inlineUpdateGrade(sid, anno, mat, gid, inp.dataset.f, inp.value);
   }));
 
   // Click sul nome alunno → apre la scheda; click altrove nella riga (fuori
   // da campi inline/bottoni) → seleziona per le azioni di gruppo
-  activeContainer.querySelectorAll('tr[data-key]').forEach(row => row.addEventListener('click', e => {
+  activeContainer.querySelectorAll('[data-key]').forEach(row => row.addEventListener('click', e => {
     if (e.target.closest('.vt-stu')) { openStudent(row.dataset.sid); return; }
     if (e.target.closest('.voti-field')) return;
-    if (isMobileWidth()) { toggleRowExpand(row); return; }
+    if (isMobileWidth() && row.tagName === 'TR') { toggleRowExpand(row); return; }
     const key = row.dataset.key;
     if (state.votiSelected.has(key)) state.votiSelected.delete(key);
     else state.votiSelected.add(key);
@@ -2522,6 +3316,56 @@ function renderVoti() {
   }));
   wireSort(activeContainer, 'voti', renderVoti);
 }
+// Voti per prova: data, classe, materia e tipo si leggono una volta sola nella
+// testata, sotto restano solo alunno e voto. Le prove più recenti vengono
+// prima. Data, tipo e descrizione di un voto si cambiano in Elenco, oppure
+// selezionandolo e premendo Modifica.
+const PROVE_PER_PAGINA = 20;
+function votiProveHtml(rows) {
+  const map = new Map();
+  rows.forEach(r => {
+    const classe = classeOf(r.s, r.g.anno) || '';
+    const key = [r.g.anno, classe, provaKeyOf(r.g)].join('|');
+    const p = map.get(key) || { key, classe, anno: r.g.anno, materia: r.g.materia, tipo: r.g.tipo, desc: r.g.desc || '', date: new Set(), rows: [] };
+    p.date.add(r.g.data);
+    p.rows.push(r);
+    map.set(key, p);
+  });
+  const prove = [...map.values()].map(p => ({ ...p, date: [...p.date].sort() }))
+    .sort((a, b) => String(b.date[b.date.length - 1]).localeCompare(String(a.date[a.date.length - 1])) || a.classe.localeCompare(b.classe));
+  const pageKey = 'voti-prove';
+  const pages = Math.max(1, Math.ceil(prove.length / PROVE_PER_PAGINA));
+  const page = Math.min(state.groupPage[pageKey] || 0, pages - 1);
+  const shown = prove.slice(page * PROVE_PER_PAGINA, (page + 1) * PROVE_PER_PAGINA);
+  return shown.map(p => {
+    const voti = p.rows.map(r => r.g.voto);
+    const giorni = p.date.map(fmtData);
+    const tipo = p.tipo.charAt(0).toUpperCase() + p.tipo.slice(1);
+    return `
+    <section class="prova">
+      <header class="prova-head">
+        ${classeChipHtml(p.classe)}
+        <h3 class="prova-title">${escHtml(p.desc || tipo)}</h3>
+        <p class="stat-sub">${escHtml([p.materia, p.desc ? tipo.toLowerCase() : ''].filter(Boolean).join(', '))}</p>
+        <p class="stat-sub">${escHtml(giorni.length > 1 ? `${giorni[0]} – ${giorni[giorni.length - 1]}` : giorni[0])}</p>
+        <p class="prova-avg"><span class="voto ${gradeClass(avg(voti))}">${fmt(avg(voti))}</span> ${voti.length > 1 ? `media di ${voti.length}` : '1 voto'}</p>
+      </header>
+      <div class="prova-grid">
+        ${p.rows.sort((a, b) => `${a.s.cognome} ${a.s.nome}`.localeCompare(`${b.s.cognome} ${b.s.nome}`)).map(({ s, g }) => {
+          const key = votiRowKey(s, g);
+          return `<div class="prova-cell row-selectable ${state.votiSelected.has(key) ? 'selected' : ''}" data-key="${escHtml(key)}" data-sid="${s.id}" data-anno="${escHtml(g.anno)}" data-mat="${escHtml(g.materia)}" data-gid="${g.id}" title="${escHtml([fmtData(g.data), g.commento].filter(Boolean).join(' · '))}">
+            <span class="vt-stu">${escHtml(s.cognome)} ${escHtml(s.nome)}</span>
+            <input class="vf-input voti-field ${gradeClass(g.voto)}" data-f="voto" list="voto-list" value="${fmt(g.voto)}" aria-label="Voto di ${escHtml(s.cognome)} ${escHtml(s.nome)}"/>
+          </div>`;
+        }).join('')}
+      </div>
+    </section>`;
+  }).join('') + (pages > 1 ? groupPagerHtml(pageKey, page, pages) : '');
+}
+document.querySelectorAll('#voti-view-toggle .seg-btn').forEach(b => b.addEventListener('click', () => {
+  state.votiView = b.dataset.vv;
+  renderVoti();
+}));
 function updateVotiBulkBar() {
   const bar = document.getElementById('voti-bulk-bar');
   const n = state.votiSelected.size;
@@ -2539,7 +3383,7 @@ document.getElementById('btn-voti-select-all').addEventListener('click', () => {
 document.getElementById('btn-voti-elimina-bulk').addEventListener('click', async () => {
   const keys = [...state.votiSelected];
   if (!keys.length) return;
-  if (!confirm(`Eliminare ${keys.length} vot${keys.length === 1 ? 'o' : 'i'}? L'azione è irreversibile.`)) return;
+  if (!await uiConfirm(`Eliminare ${keys.length} vot${keys.length === 1 ? 'o' : 'i'}? L'azione è irreversibile.`)) return;
   try {
     const bySid = new Map();
     keys.forEach(k => {
@@ -2557,15 +3401,17 @@ document.getElementById('btn-voti-elimina-bulk').addEventListener('click', async
     await DB.putMany(changed);
     state.votiSelected.clear();
     renderAll();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // ── Verifiche: valutazione (griglia) + analisi (statistiche), unite ─────
-// Una verifica è identificata da Classe + Descrizione soltanto: ogni alunno
-// può averla svolta in una data diversa (assenti, recuperi), quindi la Data
-// non fa parte della chiave ma è un campo per-alunno nella griglia.
+// Una verifica è identificata da anno, classe, materia e descrizione: ogni
+// alunno può averla svolta in una data diversa (assenti, recuperi), quindi la
+// data non fa parte della chiave ma è un campo per alunno nella griglia. Senza
+// la materia, due prove con lo stesso titolo finirebbero insieme, con una media
+// falsa e un salvataggio che scrive i voti dell'una su quelli dell'altra.
 function verificaKeyOf(g, classe) {
-  return [classe || '', g.desc].join('§');
+  return [g.anno || '', classe || '', g.materia || '', g.desc].join('§');
 }
 function verificaGroups() {
   const map = new Map();
@@ -2593,16 +3439,32 @@ function renderVerifiche() {
   const sel = document.getElementById('vf-select');
   document.getElementById('vf-count').textContent = `${groups.length} verific${groups.length === 1 ? 'a' : 'he'}`;
   sel.innerHTML = '<option value="">+ Nuova verifica</option>' +
-    groups.map(g => `<option value="${escHtml(g.key)}" ${state.vfSelectedKey === g.key ? 'selected' : ''}>${escHtml(g.classe || '—')} - ${escHtml(g.desc)} (${g.rows.length} vot${g.rows.length === 1 ? 'o' : 'i'})</option>`).join('');
+    groups.map(g => `<option value="${escHtml(g.key)}" ${state.vfSelectedKey === g.key ? 'selected' : ''}>${escHtml([g.classe || '—', g.desc, g.materia, fmtData(g.data)].filter(Boolean).join(', '))} (${g.rows.length} vot${g.rows.length === 1 ? 'o' : 'i'})</option>`).join('');
   sel.value = state.vfSelectedKey || '';
+  // Lo stesso elenco accanto alla verifica: il CSS lo mostra solo se c'è spazio,
+  // altrimenti resta il menu a tendina
+  const vfList = document.getElementById('vf-list');
+  vfList.innerHTML = groups.map(g => `
+    <button type="button" class="vf-item" data-vf="${escHtml(g.key)}" aria-pressed="${state.vfSelectedKey === g.key}">
+      <span class="vf-item-top">${classeChipHtml(g.classe)}<span>${escHtml(fmtData(g.data))}</span></span>
+      <span class="vf-item-title">${escHtml(g.desc)}</span>
+      <span class="vf-item-sub"><span>${escHtml([g.materia, state.year === 'all' ? g.anno : ''].filter(Boolean).join(', '))}</span><span>media ${fmt(avg(g.rows.map(r => r.g.voto)))}</span></span>
+    </button>`).join('') || '<p class="stat-sub">Nessuna verifica salvata con questi filtri.</p>';
+  vfList.querySelectorAll('[data-vf]').forEach(b => b.addEventListener('click', () => {
+    selectVerifica(b.dataset.vf);
+    // L'elenco è stato ridisegnato: il fuoco torna sulla verifica scelta
+    [...vfList.querySelectorAll('[data-vf]')].find(x => x.dataset.vf === state.vfSelectedKey)?.focus({ preventScroll: true });
+  }));
 
   const group = state.vfSelectedKey ? groups.find(g => g.key === state.vfSelectedKey) : null;
   document.getElementById('vf-analisi-mode').classList.toggle('hidden', !group);
   if (group) renderVerificaAnalisi(group);
   renderValutazioneVerifica();
 }
-document.getElementById('vf-select').addEventListener('change', e => {
-  state.vfSelectedKey = e.target.value || null;
+document.getElementById('vf-select').addEventListener('change', e => selectVerifica(e.target.value));
+document.getElementById('vf-new').addEventListener('click', () => selectVerifica(null));
+function selectVerifica(key) {
+  state.vfSelectedKey = key || null;
   if (state.vfSelectedKey) {
     const group = verificaGroups().find(g => g.key === state.vfSelectedKey);
     if (group) loadVerificaIntoVV(group);
@@ -2611,18 +3473,35 @@ document.getElementById('vf-select').addEventListener('change', e => {
     document.getElementById('vv-titolo').value = '';
   }
   renderVerifiche();
-});
+}
 
 // Ricostruisce lo stato di modifica (esercizi, percentuali, griglia) a
 // partire dai voti già salvati di una verifica, e allinea Anno/Classe ai
 // filtri in alto (la griglia mostra gli alunni di quella classe/anno)
+// Una riga per alunno: il suo voto più recente fra quelli della prova
+function verificaRigheEditabili(group) {
+  const per = new Map();
+  [...group.rows].sort((a, b) => String(a.g.data).localeCompare(String(b.g.data))).forEach(r => per.set(r.s.id, r));
+  return [...per.values()];
+}
+// Il voto da aggiornare: quello caricato, altrimenti il più recente
+function verificaVotoEsistente(group, s) {
+  if (!group) return undefined;
+  const caricato = vvState.gradeId?.[s.id];
+  return (group.rows.find(r => r.s.id === s.id && r.g.id === caricato)
+    || verificaRigheEditabili(group).find(r => r.s.id === s.id))?.g;
+}
 function loadVerificaIntoVV(group) {
   vvState = newVVState();
   const sample = group.rows.find(r => r.g.verificaEsercizi?.length) || group.rows[0];
   const esArr = sample?.g.verificaEsercizi || [];
   vvState.esercizi = esArr.map(e => ({ id: DB.uid(), max: e.max || 0 }));
 
-  group.rows.forEach(({ s, g }) => {
+  // Se un alunno ha più voti con lo stesso titolo si lavora sul più recente, e
+  // si ricorda quale: il salvataggio deve aggiornare proprio quel voto
+  vvState.gradeId = {};
+  verificaRigheEditabili(group).forEach(({ s, g }) => {
+    vvState.gradeId[s.id] = g.id;
     if (g.verificaPercentuali) {
       vvState.percentuali[s.id] = {};
       vvState.esercizi.forEach((e, i) => { vvState.percentuali[s.id][e.id] = g.verificaPercentuali[i] ?? ''; });
@@ -2656,56 +3535,35 @@ function renderVerificaAnalisi(group) {
   const date = [...new Set(rows.map(r => r.g.data))].sort();
   const dateLabel = date.length > 1 ? `${fmtData(date[0])} – ${fmtData(date[date.length - 1])}` : fmtData(date[0]);
   document.getElementById('av-title').textContent = group.desc;
-  document.getElementById('av-sub').textContent = [group.classe, group.materia, dateLabel].filter(Boolean).join(' · ');
-  document.getElementById('av-media').textContent = `media ${fmt(avg(voti))} · ${rows.length} vot${rows.length === 1 ? 'o' : 'i'}`;
+  setClsBlock('av-bars', group.classe);
+  document.getElementById('av-sub').innerHTML = metaHtml([group.classe, group.materia, dateLabel]);
+  document.getElementById('av-media').innerHTML = metaHtml([`media ${fmt(avg(voti))}`, `${rows.length} vot${rows.length === 1 ? 'o' : 'i'}`]);
+  // Più voti con lo stesso titolo per un alunno: si dice quale si modifica qui
+  const piuVoti = rows.length - verificaRigheEditabili(group).length;
+  const nota = document.getElementById('av-note');
+  nota.classList.toggle('hidden', !piuVoti);
+  nota.textContent = piuVoti ? 'Alcuni alunni hanno più voti con questo titolo. Media e grafici li contano tutti; nella griglia in basso si modifica solo il più recente di ciascuno, gli altri si cambiano dalla pagina Voti.' : '';
 
   const tc = themeColors();
-  const base = {
-    responsive: true, maintainAspectRatio: false,
-    plugins: { legend: { display: false } },
-    scales: {
-      y: { ticks: { color: tc.text }, grid: { color: tc.grid } },
-      x: { ticks: { color: tc.text }, grid: { color: tc.grid } },
-    },
-  };
+  document.getElementById('av-suff').innerHTML = ratioHtml(rows.map(r => r.g));
+  drawDistribuzione('chart-av-hist', voti, tc);
 
-  const suff = voti.filter(v => v >= 6).length;
-  drawChart('chart-av-suff', {
-    type: 'doughnut',
-    data: { labels: ['Sufficienti', 'Insufficienti'], datasets: [{ data: [suff, voti.length - suff], backgroundColor: [tc.green, tc.red], borderWidth: 0 }] },
-    options: {
-      responsive: true, maintainAspectRatio: false, cutout: '68%',
-      plugins: { legend: { position: 'bottom', labels: { color: tc.text, boxWidth: 10, font: { size: 10 } } } },
-    },
-  });
-
-  const buckets = Array(11).fill(0);
-  voti.forEach(v => buckets[Math.round(v)]++);
-  drawChart('chart-av-hist', {
-    type: 'bar',
-    data: {
-      labels: [...Array(10)].map((_, i) => i + 1),
-      datasets: [{
-        data: buckets.slice(1, 11),
-        backgroundColor: [...Array(10)].map((_, i) => (i + 1) >= 6 ? tc.green : (i + 1) >= 5 ? tc.amber : tc.red),
-        borderRadius: 5,
-      }],
-    },
-    options: base,
-  });
-
-  const ranking = rows.map(r => ({ nome: `${r.s.cognome} ${r.s.nome}`, voto: r.g.voto })).sort((a, b) => a.nome.localeCompare(b.nome));
+  // Un alunno per riga: i nomi si leggono per intero e il grafico cresce con la classe
+  const ranking = rows.map(r => ({ nome: `${r.s.cognome} ${r.s.nome}${piuVoti ? ` ${fmtDateShort(r.g.data)}` : ''}`, data: r.g.data, voto: r.g.voto }))
+    .sort((a, b) => a.nome.localeCompare(b.nome) || String(a.data).localeCompare(String(b.data)));
+  document.getElementById('chart-av-bar').parentElement.style.height = `${Math.max(160, ranking.length * 24 + 32)}px`;
+  const sc = chartScales(tc, { min: 0, max: 10, ticks: { stepSize: 2 } });
   drawChart('chart-av-bar', {
     type: 'bar',
     data: {
       labels: ranking.map(r => r.nome),
-      datasets: [{
-        data: ranking.map(r => r.voto),
-        backgroundColor: ranking.map(r => r.voto >= 6 ? tc.green : r.voto >= 5 ? tc.amber : tc.red),
-        borderRadius: 5,
-      }],
+      datasets: [{ ...barsDataset(tc, ranking.map(r => r.voto), v => v >= 6), barPercentage: 0.7 }],
     },
-    options: { ...base, scales: { ...base.scales, y: { ...base.scales.y, suggestedMin: 0, suggestedMax: 10 } } },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false }, tooltip: { ...tooltipStyle(tc), callbacks: { label: it => fmt(it.raw) } } },
+      scales: { x: sc.y, y: { ...sc.x, ticks: { color: tc.ink, autoSkip: false } } },
+    },
   });
 }
 // Esporta la tabella dei voti della verifica mostrata in "Analisi": una riga
@@ -3071,9 +3929,12 @@ function vvRefreshVotiCells(row, sid) {
   row.querySelector('.vv-voto-pct').replaceWith(tmp.children[0]);
   row.querySelector('.vv-voto-g').replaceWith(tmp.children[0]);
 }
+// Ogni esercizio ha una larghezza minima: altrimenti, con la finestra stretta o
+// molti esercizi, le colonne fisse si prendono tutto lo spazio e i campi
+// spariscono
 function renderVVPunteggiTable(stu) {
   document.getElementById('vv-grid-wrap').innerHTML = `
-  <table class="voti-table vv-punteggi-table">
+  <table class="voti-table vv-punteggi-table" style="min-width:${184 + 128 + 2 * 96 + vvState.esercizi.length * 88}px">
     <thead><tr>
       <th>Alunno</th>
       <th>Data</th>
@@ -3112,9 +3973,9 @@ function renderVVPunteggiTable(stu) {
 // intestazione, niente colspan/rowspan — con tante colonne uguali il
 // table-layout fixed le tiene della stessa dimensione anche ridimensionando).
 function renderVVGrigliaTable(stu) {
-  // Larghezza minima: Alunno + due colonne voto + ~150px per esercizio (tre
+  // Larghezza minima: Alunno + due colonne voto + ~176px per esercizio (tre
   // campi leggibili): sotto, .table-wrap scorre in orizzontale
-  const minW = 250 + 2 * 82 + vvState.esercizi.length * 150;
+  const minW = 184 + 2 * 96 + vvState.esercizi.length * 176;
   document.getElementById('vv-griglia-wrap').innerHTML = `
   <table class="voti-table vv-griglia-table" style="min-width:${minW}px">
     <thead>
@@ -3226,7 +4087,7 @@ document.getElementById('vv-converti').addEventListener('click', () => {
     if (daPct) vvGrigliaFromPct(s.id, e.id); else vvPctFromGriglia(s.id, e.id);
     n++;
   }));
-  if (!n) { alert(daPct ? 'Inserisci prima almeno una percentuale.' : 'Inserisci prima almeno un valore nella griglia.'); return; }
+  if (!n) { uiAlert(daPct ? 'Inserisci prima almeno una percentuale.' : 'Inserisci prima almeno un valore nella griglia.'); return; }
   vvView = daPct ? 'griglia' : 'pct';
   renderVVGrid();
 });
@@ -3237,8 +4098,8 @@ async function saveVerifica() {
   const titolo = document.getElementById('vv-titolo').value.trim();
   const materia = document.getElementById('vv-materia').value.trim();
   const tipo = document.getElementById('vv-tipo').value;
-  if (!materia) { alert('Inserisci la materia.'); return; }
-  if (!titolo) { alert('Inserisci un titolo per la verifica (diventa la descrizione del voto).'); return; }
+  if (!materia) { uiAlert('Inserisci la materia.'); return; }
+  if (!titolo) { uiAlert('Inserisci un titolo per la verifica (diventa la descrizione del voto).'); return; }
 
   const { anno, classe } = target;
   const stu = state.students.filter(s => s.anni?.[anno]?.classe === classe);
@@ -3253,7 +4114,7 @@ async function saveVerifica() {
     // più gruppi, ciascuno col proprio voto/commento per i propri membri)
     const salva = (s, voto, commento) => {
       const attrs = { voto, tipo, data: vvDataOf(s), desc: titolo, commento, griglia: null, verificaEsercizi: null, verificaPercentuali: null };
-      const existing = editingGroup?.rows.find(r => r.s.id === s.id)?.g;
+      const existing = verificaVotoEsistente(editingGroup, s);
       if (existing) DB.editGrade(s, existing.anno, existing.materia, existing.id, anno, materia, attrs);
       else DB.addGrade(s, anno, materia, attrs);
       changed.push(s);
@@ -3272,9 +4133,9 @@ async function saveVerifica() {
         salva(s, voto, (vvState.pratico.commenti[s.id] || '').trim());
       });
     }
-    if (!changed.length) { alert('Inserisci almeno un voto.'); return; }
+    if (!changed.length) { uiAlert('Inserisci almeno un voto.'); return; }
   } else {
-    if (!vvSommaMax()) { alert('Imposta un punteggio massimo maggiore di zero per almeno un esercizio.'); return; }
+    if (!vvSommaMax()) { uiAlert('Imposta un punteggio massimo maggiore di zero per almeno un esercizio.'); return; }
     stu.forEach(s => {
       const voto = vvVotoFinale(s);
       if (voto == null) return; // né percentuali né griglia per questo alunno: salta
@@ -3297,22 +4158,25 @@ async function saveVerifica() {
       const verificaPercentuali = vvHasPercentuali(s) ? vvState.esercizi.map(e => vvState.percentuali[s.id]?.[e.id] ?? '') : null;
       const attrs = { voto, tipo, data: vvDataOf(s), desc: titolo, commento: parti.join(' · '), griglia, verificaEsercizi, verificaPercentuali };
 
-      const existing = editingGroup?.rows.find(r => r.s.id === s.id)?.g;
+      const existing = verificaVotoEsistente(editingGroup, s);
       if (existing) DB.editGrade(s, existing.anno, existing.materia, existing.id, anno, materia, attrs);
       else DB.addGrade(s, anno, materia, attrs);
       changed.push(s);
     });
-    if (!changed.length) { alert('Inserisci almeno un punteggio (percentuale o griglia).'); return; }
+    if (!changed.length) { uiAlert('Inserisci almeno un punteggio (percentuale o griglia).'); return; }
   }
 
   try {
     await DB.putMany(changed);
-    const savedKey = verificaKeyOf({ desc: titolo }, classe);
-    vvState = newVVState();
-    document.getElementById('vv-titolo').value = '';
-    state.vfSelectedKey = savedKey; // resta sulla verifica appena salvata/aggiornata
+    // Resta sulla verifica appena salvata, ricaricata dai voti salvati: la
+    // griglia mostra quello che c'è davvero, e un nuovo salvataggio aggiorna
+    // gli stessi voti
+    state.vfSelectedKey = verificaKeyOf({ anno, materia, desc: titolo }, classe);
+    const salvata = verificaGroups().find(g => g.key === state.vfSelectedKey);
+    if (salvata) loadVerificaIntoVV(salvata);
+    else { vvState = newVVState(); document.getElementById('vv-titolo').value = ''; }
     renderAll();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 }
 onSave('vv-save', saveVerifica);
 onSave('vv-save-pratico', saveVerifica);
@@ -3465,7 +4329,6 @@ document.querySelectorAll('#rubriche-view-toggle .seg-btn').forEach(btn => btn.a
 }));
 function rubricaRowHtml(r) {
   return `<tr class="row-selectable ${state.rubricheSelected.has(r.id) ? 'selected' : ''}" data-id="${r.id}">
-      <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
       <td>${escHtml(r.nome)}</td>
       <td>${r.indicatori.length} indicator${r.indicatori.length === 1 ? 'e' : 'i'}</td>
       <td class="vt-actions">
@@ -3497,7 +4360,6 @@ function renderRubricheElenco(unsortedList) {
   });
   wrap.innerHTML = `<table class="voti-table">
     <thead><tr>
-      <th></th>
       <th class="sortable" data-sort="nome">Nome${sortIcon('rubriche', 'nome')}</th>
       <th class="sortable" data-sort="indicatori">Indicatori${sortIcon('rubriche', 'indicatori')}</th>
       <th></th>
@@ -3543,19 +4405,19 @@ document.getElementById('btn-rubriche-duplica-bulk').addEventListener('click', a
     await DB.saveRubriche([...list, ...copie]);
     state.rubricheSelected.clear();
     renderRubriche();
-  } catch (err) { alert('Errore durante la duplicazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante la duplicazione: ' + err.message); }
 });
 document.getElementById('btn-rubriche-elimina-bulk').addEventListener('click', async () => {
   const ids = [...state.rubricheSelected];
   if (!ids.length) return;
   const list = DB.getRubriche();
   const nomi = ids.map(id => list.find(r => r.id === id)).filter(Boolean).map(r => r.nome).join(', ');
-  if (!confirm(`Eliminare ${ids.length} rubrich${ids.length === 1 ? 'a' : 'e'} (${nomi})?`)) return;
+  if (!await uiConfirm(`Eliminare ${ids.length} rubrich${ids.length === 1 ? 'a' : 'e'} (${nomi})?`)) return;
   try {
     await DB.saveRubriche(list.filter(r => !ids.includes(r.id)));
     state.rubricheSelected.clear();
     renderRubriche();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 function renderRubriche() {
   const list = DB.getRubriche();
@@ -3568,15 +4430,9 @@ function renderRubriche() {
       <div class="rub-card-head">
         <h3>${escHtml(r.nome)}</h3>
         <div class="modal-actions">
-          <button class="btn-icon" data-pdf-rub="${r.id}" title="Scarica PDF">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          </button>
-          <button class="btn-icon" data-edit-rub="${r.id}" title="Modifica">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-          </button>
-          <button class="btn-icon btn-danger-ghost" data-rm-rub="${r.id}" title="Elimina">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          <button type="button" class="btn-link" data-pdf-rub="${r.id}">Scarica PDF</button>
+          <button type="button" class="btn-link" data-edit-rub="${r.id}">Modifica</button>
+          <button type="button" class="btn-link" data-rm-rub="${r.id}">Elimina</button>
         </div>
       </div>
       <p class="rub-card-sub">${r.indicatori.length} indicator${r.indicatori.length === 1 ? 'e' : 'i'}</p>
@@ -3593,11 +4449,11 @@ function renderRubriche() {
   document.querySelectorAll('[data-edit-rub]').forEach(b => b.addEventListener('click', () => openRubricaModal(list.find(r => r.id === b.dataset.editRub))));
   document.querySelectorAll('[data-rm-rub]').forEach(b => b.addEventListener('click', async () => {
     const r = list.find(x => x.id === b.dataset.rmRub);
-    if (!confirm(`Eliminare la rubrica "${r.nome}"?`)) return;
+    if (!await uiConfirm(`Eliminare la rubrica "${r.nome}"?`)) return;
     try {
       await DB.saveRubriche(list.filter(x => x.id !== r.id));
       renderRubriche();
-    } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+    } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
   }));
 }
 // Scarica una rubrica come PDF: una tabella per indicatore (Punteggio /
@@ -3606,7 +4462,7 @@ function renderRubriche() {
 // sono il contenuto utile da stampare/consultare durante una valutazione.
 function exportRubricaPDF(r) {
   if (!r) return;
-  if (!window.jspdf) { alert('Libreria PDF non caricata (ricarica la pagina).'); return; }
+  if (!window.jspdf) { uiAlert('Libreria PDF non caricata (ricarica la pagina).'); return; }
   const doc = new jspdf.jsPDF();
   const pageH = doc.internal.pageSize.getHeight();
   doc.setFontSize(16);
@@ -3751,26 +4607,26 @@ function wireRubricaBodyEvents() {
 
 onSave('rubrica-save', async () => {
   const nome = document.getElementById('rub-nome').value.trim();
-  if (!nome) { alert('Inserisci un nome per la rubrica.'); return; }
+  if (!nome) { uiAlert('Inserisci un nome per la rubrica.'); return; }
   rubricaDraft.nome = nome;
   rubricaDraft.indicatori = rubricaDraft.indicatori.filter(ind => ind.nome.trim());
-  if (!rubricaDraft.indicatori.length) { alert('Aggiungi almeno un indicatore con un nome.'); return; }
+  if (!rubricaDraft.indicatori.length) { uiAlert('Aggiungi almeno un indicatore con un nome.'); return; }
   const list = DB.getRubriche();
   const next = rubricaEditingId ? list.map(r => r.id === rubricaEditingId ? rubricaDraft : r) : [...list, rubricaDraft];
   try {
     await DB.saveRubriche(next);
     closeRubricaModal();
     renderRubriche();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 document.getElementById('rubrica-delete').addEventListener('click', async () => {
   if (!rubricaEditingId) return;
-  if (!confirm('Eliminare questa rubrica?')) return;
+  if (!await uiConfirm('Eliminare questa rubrica?')) return;
   try {
     await DB.saveRubriche(DB.getRubriche().filter(r => r.id !== rubricaEditingId));
     closeRubricaModal();
     renderRubriche();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // ── Import rubrica da CSV (formato Dimensione/Livello) ───────────────
@@ -3793,7 +4649,7 @@ document.getElementById('rubrica-csv-file').addEventListener('change', async e =
     renderRubricaBody();
     document.getElementById('rubrica-overlay').classList.remove('hidden');
   } catch (err) {
-    alert('File non valido: ' + err.message);
+    uiAlert('File non valido: ' + err.message);
   }
 });
 
@@ -3831,7 +4687,8 @@ function besCardHtml(s) {
     <div class="bes-card" data-id="${s.id}">
       <div class="bes-card-head">
         <div>
-          <h3>${escHtml(s.cognome)} ${escHtml(s.nome)}${classe ? ` <span class="stat-sub">· ${escHtml(classe)}</span>` : ''}</h3>
+          <h3>${escHtml(s.cognome)} ${escHtml(s.nome)}</h3>
+          ${classeChipHtml(classe)}
           <div class="bes-chips">
             <span class="profilo-badge pb-${s.profilo.toLowerCase()}">${escHtml(s.profilo)}</span>
             ${tipi.map(c => `<span class="tipo-badge">${escHtml(tipoLabel(s.profilo, c))}</span>`).join('')}
@@ -3859,7 +4716,6 @@ function besRowHtml(s) {
   const classe = besClasseOf(s);
   const tipi = toTipiArray(s.profiloTipo);
   return `<tr class="row-selectable ${state.besSelected.has(s.id) ? 'selected' : ''}" data-id="${s.id}">
-          <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
           <td>${escHtml(s.cognome)} ${escHtml(s.nome)}</td>
           <td>${escHtml(classe || '—')}</td>
           <td><span class="profilo-badge pb-${s.profilo.toLowerCase()}">${escHtml(s.profilo)}</span></td>
@@ -3884,7 +4740,7 @@ function renderBesElenco(list) {
   const besSelAllBtn = document.getElementById('btn-bes-select-all');
   besSelAllBtn.classList.toggle('active', besAllSel);
   besSelAllBtn.title = besAllSel ? 'Deseleziona tutto' : 'Seleziona tutto';
-  const besThead = `<th></th><th>Alunno</th><th>Classe</th><th>Profilo</th><th>Classificazione</th>`;
+  const besThead = `<th>Alunno</th><th>Classe</th><th>Profilo</th><th>Classificazione</th>`;
   let activeContainer;
   if (state.raggruppa.bes) {
     panel.classList.add('hidden');
@@ -3913,7 +4769,7 @@ function renderBesElenco(list) {
 document.getElementById('btn-bes-rimuovi-bulk').addEventListener('click', async () => {
   const ids = [...state.besSelected];
   if (!ids.length) return;
-  if (!confirm(`Rimuovere PDP/PEI da ${ids.length} alunn${ids.length === 1 ? 'o' : 'i'}? Il piano personalizzato resta salvato ma l'alunno non risulterà più BES.`)) return;
+  if (!await uiConfirm(`Rimuovere PDP/PEI da ${ids.length} alunn${ids.length === 1 ? 'o' : 'i'}? Il piano personalizzato resta salvato ma l'alunno non risulterà più BES.`)) return;
   try {
     for (const id of ids) {
       const s = state.students.find(x => x.id === id);
@@ -3925,7 +4781,7 @@ document.getElementById('btn-bes-rimuovi-bulk').addEventListener('click', async 
     }
     state.besSelected.clear();
     renderAll();
-  } catch (err) { alert('Errore durante la rimozione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante la rimozione: ' + err.message); }
 });
 document.getElementById('btn-bes-select-all').addEventListener('click', () => {
   const ids = besStudents().map(s => s.id);
@@ -4010,7 +4866,7 @@ onSave('bes-save', async () => {
     await DB.put(s);
     closeBesModal();
     renderAll();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 
 // ── Bonus/Malus: piccoli riconoscimenti/note comportamentali per alunno,
@@ -4018,15 +4874,15 @@ onSave('bes-save', async () => {
 // s.bonusMalus (vedi db.js), quindi si salva con DB.put(s) come profilo/note.
 const BM_TIPI = {
   stella: {
-    label: 'Stellina', plural: 'stelline', color: 'var(--accent-amber)',
+    label: 'Stellina', plural: 'stelline',
     icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
   },
   teschio: {
-    label: 'Teschietto', plural: 'teschietti', color: 'var(--accent-red)',
+    label: 'Teschietto', plural: 'teschietti',
     icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C7 2 4 5.5 4 10c0 2.8 1.3 5 3 6.3V19a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2.7c1.7-1.3 3-3.5 3-6.3 0-4.5-3-8-8-8z"/><circle cx="9" cy="10.5" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1.7" fill="currentColor" stroke="none"/></svg>',
   },
   quaderno: {
-    label: 'Quadernetto', plural: 'quadernetti', color: 'var(--accent-blue)',
+    label: 'Quadernetto', plural: 'quadernetti',
     icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="3" x2="8" y2="21"/><line x1="11" y1="8" x2="17" y2="8"/><line x1="11" y1="12" x2="17" y2="12"/><line x1="11" y1="16" x2="17" y2="16"/></svg>',
   },
 };
@@ -4051,11 +4907,7 @@ function renderBonusMalus() {
   wrap.closest('.table-panel').classList.toggle('hidden', !list.length);
   if (!list.length) { wrap.innerHTML = ''; empty.classList.remove('hidden'); return; }
   empty.classList.add('hidden');
-  wrap.innerHTML = `
-  <table class="voti-table bm-table">
-    <thead><tr><th></th><th>Alunno</th><th>Stelline</th><th>Teschietti</th><th>Quadernetti</th></tr></thead>
-    <tbody>${list.map(bmRowHtml).join('')}</tbody>
-  </table>`;
+  wrap.innerHTML = groupedTablePanels(list, s => classeOf(s, state.year), '<th>Alunno</th><th>Stelline</th><th>Teschietti</th><th>Quadernetti</th>', bmRowHtml, 'bm-table');
   wireBonusMalusRows();
 }
 function updateBmBulkBar(list) {
@@ -4070,7 +4922,7 @@ function updateBmBulkBar(list) {
 }
 // Pulsanti "aggiungi" della barra di gruppo: l'icona del tipo stessa, colorata
 document.getElementById('bm-bulk-add').outerHTML = ['stella', 'teschio', 'quaderno'].map(t =>
-  `<button class="btn-icon bm-bulk-add-btn" data-bulk-add="${t}" style="--bm-color:${BM_TIPI[t].color}" title="Aggiungi ${BM_TIPI[t].label.toLowerCase()} ai selezionati">${BM_TIPI[t].icon}</button>`).join('');
+  `<button class="btn-icon has-label bm-bulk-add-btn" data-bulk-add="${t}" title="Aggiungi ${BM_TIPI[t].label.toLowerCase()} ai selezionati">${BM_TIPI[t].icon}<span class="btn-lbl">${BM_TIPI[t].label}</span></button>`).join('');
 document.querySelectorAll('#bm-bulk-bar [data-bulk-add]').forEach(btn => btn.addEventListener('click', async () => {
   const studenti = state.students.filter(s => state.bmSelected.has(s.id));
   if (!studenti.length) return;
@@ -4079,7 +4931,7 @@ document.querySelectorAll('#bm-bulk-bar [data-bulk-add]').forEach(btn => btn.add
     studenti.forEach(s => DB.addBonusMalus(s, btn.dataset.bulkAdd));
     await DB.putMany(studenti);
     studenti.forEach(s => bmRefreshRow(s.id));
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
   finally { btn.disabled = false; }
 }));
 document.getElementById('btn-bm-select-all').addEventListener('click', () => {
@@ -4095,7 +4947,6 @@ document.getElementById('btn-bm-select-all').addEventListener('click', () => {
 function bmRowHtml(s) {
   return `
   <tr class="row-selectable ${state.bmSelected.has(s.id) ? 'selected' : ''}" data-sid="${s.id}">
-    <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
     <td>${escHtml(s.cognome)} ${escHtml(s.nome)}</td>
     <td><div class="bm-icons-cell">${bmIconsCellHtml(s, 'stella')}</div></td>
     <td><div class="bm-icons-cell">${bmIconsCellHtml(s, 'teschio')}</div></td>
@@ -4109,7 +4960,7 @@ function bmIconsCellHtml(s, tipo) {
   const arr = (s.bonusMalus || []).filter(b => b.tipo === tipo).sort((a, b) => (a.data || '').localeCompare(b.data || ''));
   const t = BM_TIPI[tipo];
   if (!arr.length) return '<span class="stat-sub">—</span>';
-  const icons = arr.map(b => `<span class="bm-icon-item" style="--bm-color:${t.color}" data-id="${b.id}" data-sid="${s.id}" data-date="${escHtml(b.data)}" title="${escHtml(fmtData(b.data))} — clic per eliminare">${t.icon}</span>`).join('');
+  const icons = arr.map(b => `<span class="bm-icon-item" data-id="${b.id}" data-sid="${s.id}" data-date="${escHtml(b.data)}" title="${escHtml(fmtData(b.data))} — clic per eliminare">${t.icon}</span>`).join('');
   return `<div class="bm-icons-row">${icons}</div>`;
 }
 
@@ -4144,7 +4995,7 @@ function wireBonusMalusRows() {
       const removed = (s.bonusMalus || []).find(b => b.id === item.dataset.id);
       if (!removed) return;
       DB.removeBonusMalus(s, removed.id);
-      try { await DB.put(s); } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); return; }
+      try { await DB.put(s); } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); return; }
       bmRefreshRow(s.id);
       const t = BM_TIPI[removed.tipo];
       showUndoToast(`${t ? t.label : 'Elemento'} eliminat${removed.tipo === 'stella' ? 'a' : 'o'} · ${s.cognome} ${s.nome}`, async () => {
@@ -4176,14 +5027,14 @@ function renderAdBmSummary(s) {
   const c = bmCounts(s);
   el.innerHTML = ['stella', 'teschio', 'quaderno'].map(t => {
     const t2 = BM_TIPI[t];
-    return `<span class="bm-summary-item" style="--bm-color:${t2.color}" title="${t2.label}">${t2.icon}${c[t]}</span>`;
+    return `<span class="bm-summary-item" title="${t2.label}">${t2.icon}${c[t]}</span>`;
   }).join('');
   // Pulsanti di aggiunta: l'icona del tipo stesso è il pulsante (come
   // l'originale colonna Azioni della tabella, da cui sono stati spostati
   // qui), non un generico "+" accanto al conteggio.
   actionsEl.innerHTML = ['stella', 'teschio', 'quaderno'].map(t => {
     const t2 = BM_TIPI[t];
-    return `<button class="btn-icon" data-add="${t}" data-sid="${s.id}" title="Aggiungi ${t2.label.toLowerCase()}">${t2.icon}</button>`;
+    return `<button class="btn-icon has-label" data-add="${t}" data-sid="${s.id}" title="Aggiungi ${t2.label.toLowerCase()}">${t2.icon}<span class="btn-lbl">${t2.label}</span></button>`;
   }).join('');
 }
 function wireAdBmSummary() {
@@ -4209,7 +5060,7 @@ function bmScoreChipsHtml(s) {
   return ['stella', 'quaderno'].map(t => {
     if (!c[t]) return '';
     const t2 = BM_TIPI[t];
-    return `<span class="bm-score-chip" style="--bm-color:${t2.color}" title="${c[t]} ${c[t] === 1 ? t2.label.toLowerCase() : t2.plural}">${t2.icon}${c[t]}</span>`;
+    return `<span class="bm-score-chip" title="${c[t]} ${c[t] === 1 ? t2.label.toLowerCase() : t2.plural}">${t2.icon}${c[t]}</span>`;
   }).join('');
 }
 
@@ -4240,7 +5091,7 @@ function renderColloquioSlots() {
 
   list.querySelectorAll('[data-rm-slot]').forEach(btn => btn.addEventListener('click', async () => {
     try { await DB.setOrarioConfigSlots(anno, config.id, slots.filter(sl => sl.id !== btn.dataset.rmSlot)); renderAll(); }
-    catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+    catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
   }));
 }
 // Tutte le date fra da/a (incluse) che cadono nel giorno della settimana dato
@@ -4262,8 +5113,8 @@ document.getElementById('coll-slot-add').addEventListener('click', async () => {
   const ora = +document.getElementById('coll-slot-ora').value;
   const da = document.getElementById('coll-slot-da').value;
   const a = document.getElementById('coll-slot-a').value;
-  if (!da || !a) { alert('Imposta il periodo (dal / al) per generare gli appuntamenti.'); return; }
-  if (da > a) { alert('"Dal" deve precedere "al".'); return; }
+  if (!da || !a) { uiAlert('Imposta il periodo (dal / al) per generare gli appuntamenti.'); return; }
+  if (da > a) { uiAlert('"Dal" deve precedere "al".'); return; }
   try {
     // Nessun orario ancora definito per l'anno: se ne crea uno di default al
     // volo, così l'orario di ricevimento resta impostabile subito
@@ -4272,13 +5123,13 @@ document.getElementById('coll-slot-add').addEventListener('click', async () => {
     const { slots, periodi } = config;
     const existing = slots.find(sl => sl.giorno === giorno && sl.ora === ora);
     if (existing && existing.materia !== 'Colloqui') {
-      alert('In quell\'ora c\'è già una lezione in orario: liberala prima da Orario.');
+      uiAlert('In quell\'ora c\'è già una lezione in orario: liberala prima da Orario.');
       return;
     }
     if (!existing) await DB.setOrarioConfigSlots(anno, config.id, [...slots, { id: DB.uid(), giorno, ora, materia: 'Colloqui', classe: '' }]);
 
     const dates = datesInRangeForGiorno(da, a, giorno);
-    if (!dates.length) { alert('Nessuna data trovata in quel periodo per il giorno selezionato.'); renderAll(); return; }
+    if (!dates.length) { uiAlert('Nessuna data trovata in quel periodo per il giorno selezionato.'); renderAll(); return; }
     const oraLabel = periodi[ora]?.inizio || '';
     const perAnno = {};
     dates.forEach(iso => {
@@ -4289,8 +5140,8 @@ document.getElementById('coll-slot-add').addEventListener('click', async () => {
     const nuovi = Object.values(perAnno).reduce((n, arr) => n + arr.length, 0);
     if (nuovi) await DB.addColloquiBulk(perAnno);
     renderAll();
-    alert(nuovi ? `Creati ${nuovi} appuntamenti disponibili tra ${fmtData(da)} e ${fmtData(a)}.` : 'Gli appuntamenti per quel periodo erano già stati generati.');
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+    uiAlert(nuovi ? `Creati ${nuovi} appuntamenti disponibili tra ${fmtData(da)} e ${fmtData(a)}.` : 'Gli appuntamenti per quel periodo erano già stati generati.');
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 
 // Un colloquio è "compilato" quando ha un alunno (o almeno i partecipanti):
@@ -4407,18 +5258,24 @@ function richToPlainText(html) {
 function colloquioFormBody(c) {
   const studentiOrdinati = state.students.slice().sort((a, b) => `${a.cognome} ${a.nome}`.localeCompare(`${b.cognome} ${b.nome}`));
   return `
-    <div class="vf-row">
-      <label class="vf-label">Data<input type="date" class="vf-input" id="cl-data" value="${escHtml(c.data || todayISO())}"/></label>
-      <label class="vf-label">Ora<input type="time" class="vf-input" id="cl-ora" value="${escHtml(c.ora || '')}"/></label>
-    </div>
-    <label class="vf-label">Alunno
-      <select class="vf-input" id="cl-studente">
-        <option value="">— Seleziona —</option>
-        ${studentiOrdinati.map(s => `<option value="${s.id}" ${c.studenteId === s.id ? 'selected' : ''}>${escHtml(s.cognome)} ${escHtml(s.nome)}${DB.classeCorrente(s) ? ` (${escHtml(DB.classeCorrente(s))})` : ''}</option>`).join('')}
-      </select>
-    </label>
-    <label class="vf-label">Partecipanti<input class="vf-input" id="cl-partecipanti" placeholder="es. Madre, Padre" value="${escHtml(c.partecipanti || '')}"/></label>
-    <label class="vf-label">Link Meet<input type="url" class="vf-input" id="cl-meet" placeholder="https://meet.google.com/…" value="${escHtml(c.meetLink || '')}"/></label>`;
+    <fieldset class="ev-group"><legend>Quando</legend>
+      <div class="vf-row">
+        <label class="vf-label">Data<input type="date" class="vf-input" id="cl-data" value="${escHtml(c.data || todayISO())}"/></label>
+        <label class="vf-label">Ora<input type="time" class="vf-input" id="cl-ora" value="${escHtml(c.ora || '')}"/></label>
+      </div>
+    </fieldset>
+    <fieldset class="ev-group"><legend>Con chi</legend>
+      <label class="vf-label">Alunno
+        <select class="vf-input" id="cl-studente">
+          <option value="">Scegli un alunno</option>
+          ${studentiOrdinati.map(s => `<option value="${s.id}" ${c.studenteId === s.id ? 'selected' : ''}>${escHtml(s.cognome)} ${escHtml(s.nome)}${DB.classeCorrente(s) ? ` (${escHtml(DB.classeCorrente(s))})` : ''}</option>`).join('')}
+        </select>
+      </label>
+      <label class="vf-label">Partecipanti<input class="vf-input" id="cl-partecipanti" placeholder="es. Madre, Padre" value="${escHtml(c.partecipanti || '')}"/></label>
+    </fieldset>
+    <fieldset class="ev-group"><legend>Dove</legend>
+      <label class="vf-label">Link Meet (se è online)<input type="url" class="vf-input" id="cl-meet" placeholder="https://meet.google.com/…" value="${escHtml(c.meetLink || '')}"/></label>
+    </fieldset>`;
 }
 let colloquioCtx = null;
 function openColloquio(anno, id) {
@@ -4426,14 +5283,15 @@ function openColloquio(anno, id) {
   if (!c) return;
   colloquioCtx = { anno, id };
   document.getElementById('colloquio-title').textContent = 'Modifica colloquio';
-  document.getElementById('colloquio-body').innerHTML = colloquioFormBody(c);
+  document.getElementById('colloquio-body').innerHTML = newEventKindPickerHtml(null, c.data) + colloquioFormBody(c);
+  wireEventHead('colloquio');
   document.getElementById('colloquio-delete').classList.remove('hidden');
   document.getElementById('colloquio-overlay').classList.remove('hidden');
 }
 function openColloquioNew(defaults = {}) {
   colloquioCtx = null;
-  document.getElementById('colloquio-title').textContent = 'Nuovo colloquio';
-  document.getElementById('colloquio-body').innerHTML = newEventKindPickerHtml('colloquio') + colloquioFormBody({ data: defaults.data || todayISO() });
+  document.getElementById('colloquio-title').textContent = 'Nuovo evento';
+  document.getElementById('colloquio-body').innerHTML = newEventKindPickerHtml('colloquio', defaults.data) + colloquioFormBody({ data: defaults.data || todayISO() });
   wireNewEventKindPicker('colloquio');
   document.getElementById('colloquio-delete').classList.add('hidden');
   document.getElementById('colloquio-overlay').classList.remove('hidden');
@@ -4462,7 +5320,7 @@ async function syncColloquioToGCal(anno, id, attrs, prevGcalEventId) {
 onSave('colloquio-save', async () => {
   const val = id => document.getElementById(id)?.value.trim() ?? '';
   const data = val('cl-data');
-  if (!data) { alert('La data è obbligatoria.'); return; }
+  if (!data) { uiAlert('La data è obbligatoria.'); return; }
   const attrs = { data, ora: val('cl-ora'), studenteId: val('cl-studente'), partecipanti: val('cl-partecipanti'), meetLink: val('cl-meet') };
   const anno = annoFromData(data);
   try {
@@ -4488,18 +5346,18 @@ onSave('colloquio-save', async () => {
     closeColloquio();
     renderAll();
     syncColloquioToGCal(anno, targetId, { ...attrs, note: existing?.note || '' }, prevGcalEventId);
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 document.getElementById('colloquio-delete').addEventListener('click', async () => {
   if (!colloquioCtx) return;
-  if (!confirm('Eliminare questo colloquio?')) return;
+  if (!await uiConfirm('Eliminare questo colloquio?')) return;
   try {
     const prevGcalEventId = DB.getColloqui(colloquioCtx.anno).find(x => x.id === colloquioCtx.id)?.gcalEventId;
     await DB.removeColloquio(colloquioCtx.anno, colloquioCtx.id);
     closeColloquio();
     renderAll();
     if (prevGcalEventId) GCal.deleteEvent(prevGcalEventId);
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // ── Appuntamenti: collegi docenti, consigli di classe, incontri (anche
@@ -4512,35 +5370,39 @@ function appuntamentiRows() {
 }
 function appuntamentoFormBody(a) {
   return `
-    <div class="vf-row">
-      <label class="vf-label">Tipo
-        <select class="vf-input" id="ap-tipo">
-          ${Object.entries(TIPI_APPUNTAMENTO).map(([k, l]) => `<option value="${k}" ${a.tipo === k ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}
-        </select>
-      </label>
+    <fieldset class="ev-group"><legend>Cosa</legend>
+      <div class="vf-row">
+        <label class="vf-label">Tipo
+          <select class="vf-input" id="ap-tipo">
+            ${Object.entries(TIPI_APPUNTAMENTO).map(([k, l]) => `<option value="${k}" ${a.tipo === k ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="vf-label">Classe (facoltativa)
+          <input class="vf-input" id="ap-classe" list="ap-classi-list" value="${escHtml(a.classe || '')}" autocomplete="off"/>
+          <datalist id="ap-classi-list">${allClasses(state.students, state.year, 'all').map(c => `<option value="${escHtml(c)}">`).join('')}</datalist>
+        </label>
+      </div>
       <label class="vf-label">Oggetto<input class="vf-input" id="ap-oggetto" placeholder="es. Scrutini primo quadrimestre" value="${escHtml(a.oggetto || '')}"/></label>
-    </div>
-    <div class="vf-row">
-      <label class="vf-label">Data<input type="date" class="vf-input" id="ap-data" value="${escHtml(a.data || todayISO())}"/></label>
-      <label class="vf-label">Ora inizio<input type="time" class="vf-input" id="ap-ora" value="${escHtml(a.ora || '')}"/></label>
-      <label class="vf-label">Ora fine<input type="time" class="vf-input" id="ap-ora-fine" value="${escHtml(a.oraFine || '')}"/></label>
-    </div>
-    <div class="vf-row">
-      <label class="vf-label">Modalità
-        <select class="vf-input" id="ap-modalita">
-          <option value="presenza" ${a.modalita !== 'online' ? 'selected' : ''}>In presenza</option>
-          <option value="online" ${a.modalita === 'online' ? 'selected' : ''}>Online</option>
-        </select>
-      </label>
-      <label class="vf-label">Classe (facoltativa)
-        <input class="vf-input" id="ap-classe" list="ap-classi-list" value="${escHtml(a.classe || '')}"/>
-        <datalist id="ap-classi-list">${allClasses(state.students, state.year, 'all').map(c => `<option value="${escHtml(c)}">`).join('')}</datalist>
-      </label>
-    </div>
-    <div class="vf-row">
-      <label class="vf-label">Luogo<input class="vf-input" id="ap-luogo" placeholder="es. Aula magna, Sala docenti" value="${escHtml(a.luogo || '')}"/></label>
+    </fieldset>
+    <fieldset class="ev-group"><legend>Quando</legend>
+      <div class="vf-row vf-row-3">
+        <label class="vf-label">Data<input type="date" class="vf-input" id="ap-data" value="${escHtml(a.data || todayISO())}"/></label>
+        <label class="vf-label">Inizio<input type="time" class="vf-input" id="ap-ora" value="${escHtml(a.ora || '')}"/></label>
+        <label class="vf-label">Fine<input type="time" class="vf-input" id="ap-ora-fine" value="${escHtml(a.oraFine || '')}"/></label>
+      </div>
+    </fieldset>
+    <fieldset class="ev-group"><legend>Dove</legend>
+      <div class="vf-row">
+        <label class="vf-label">Modalità
+          <select class="vf-input" id="ap-modalita">
+            <option value="presenza" ${a.modalita !== 'online' ? 'selected' : ''}>In presenza</option>
+            <option value="online" ${a.modalita === 'online' ? 'selected' : ''}>Online</option>
+          </select>
+        </label>
+        <label class="vf-label">Luogo<input class="vf-input" id="ap-luogo" placeholder="es. Aula magna" value="${escHtml(a.luogo || '')}"/></label>
+      </div>
       <label class="vf-label">Link Meet<input type="url" class="vf-input" id="ap-meet" placeholder="https://meet.google.com/…" value="${escHtml(a.meetLink || '')}"/></label>
-    </div>`;
+    </fieldset>`;
 }
 let appuntamentoCtx = null;
 function openAppuntamento(anno, id) {
@@ -4548,14 +5410,15 @@ function openAppuntamento(anno, id) {
   if (!a) return;
   appuntamentoCtx = { anno, id };
   document.getElementById('appuntamento-title').textContent = 'Modifica appuntamento';
-  document.getElementById('appuntamento-body').innerHTML = appuntamentoFormBody(a);
+  document.getElementById('appuntamento-body').innerHTML = newEventKindPickerHtml(null, a.data) + appuntamentoFormBody(a);
+  wireEventHead('appuntamento');
   document.getElementById('appuntamento-delete').classList.remove('hidden');
   document.getElementById('appuntamento-overlay').classList.remove('hidden');
 }
 function openAppuntamentoNew(defaults = {}) {
   appuntamentoCtx = null;
-  document.getElementById('appuntamento-title').textContent = 'Nuovo appuntamento';
-  document.getElementById('appuntamento-body').innerHTML = newEventKindPickerHtml('appuntamento') +
+  document.getElementById('appuntamento-title').textContent = 'Nuovo evento';
+  document.getElementById('appuntamento-body').innerHTML = newEventKindPickerHtml('appuntamento', defaults.data) +
     appuntamentoFormBody({ data: defaults.data || todayISO(), classe: defaults.classe || '', tipo: 'incontro', modalita: 'presenza' });
   wireNewEventKindPicker('appuntamento');
   document.getElementById('appuntamento-delete').classList.add('hidden');
@@ -4584,7 +5447,7 @@ async function syncAppuntamentoToGCal(anno, id, attrs, prevGcalEventId) {
 onSave('appuntamento-save', async () => {
   const val = id => document.getElementById(id)?.value.trim() ?? '';
   const data = val('ap-data');
-  if (!data) { alert('La data è obbligatoria.'); return; }
+  if (!data) { uiAlert('La data è obbligatoria.'); return; }
   const attrs = {
     tipo: val('ap-tipo') || 'incontro', data, ora: val('ap-ora'), oraFine: val('ap-ora-fine'),
     modalita: val('ap-modalita') || 'presenza', classe: val('ap-classe'), oggetto: val('ap-oggetto'),
@@ -4613,18 +5476,18 @@ onSave('appuntamento-save', async () => {
     closeAppuntamento();
     renderAll();
     syncAppuntamentoToGCal(anno, targetId, { ...attrs, note: existing?.note || '' }, prevGcalEventId);
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 document.getElementById('appuntamento-delete').addEventListener('click', async () => {
   if (!appuntamentoCtx) return;
-  if (!confirm('Eliminare questo appuntamento?')) return;
+  if (!await uiConfirm('Eliminare questo appuntamento?')) return;
   try {
     const prevGcalEventId = DB.getAppuntamenti(appuntamentoCtx.anno).find(x => x.id === appuntamentoCtx.id)?.gcalEventId;
     await DB.removeAppuntamento(appuntamentoCtx.anno, appuntamentoCtx.id);
     closeAppuntamento();
     renderAll();
     if (prevGcalEventId) GCal.deleteEvent(prevGcalEventId);
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // ── Uscite didattiche: titolo, giorno, ora inizio/fine, classe. Oltre alla
@@ -4644,27 +5507,34 @@ let usSelectedClassi = new Set();
 function uscitaFormBody(u) {
   usSelectedClassi = new Set(u.classi || []);
   return `
-    <label class="vf-label">Titolo<input class="vf-input" id="us-titolo" placeholder="es. Visita al museo" value="${escHtml(u.titolo || '')}"/></label>
-    <div class="vf-row">
-      <label class="vf-label">Giorno<input type="date" class="vf-input" id="us-data" value="${escHtml(u.data || todayISO())}"/></label>
-      <label class="vf-label">Luogo<input class="vf-input" id="us-luogo" placeholder="es. Museo civico" value="${escHtml(u.luogo || '')}"/></label>
-    </div>
-    <div class="vf-row">
-      <label class="vf-label">Ora inizio<input type="time" class="vf-input" id="us-ora-inizio" value="${escHtml(u.oraInizio || '')}"/></label>
-      <label class="vf-label">Ora fine<input type="time" class="vf-input" id="us-ora-fine" value="${escHtml(u.oraFine || '')}"/></label>
-    </div>
-    <label class="vf-label">Classi
-      <div class="vf-chip-picker" id="us-classi-picker">${allClasses(state.students, state.year, 'all').map(c => `
-        <button type="button" class="vf-chip-toggle ${usSelectedClassi.has(c) ? 'active' : ''}" data-classe="${escHtml(c)}">${escHtml(c)}</button>`).join('')}
+    <fieldset class="ev-group"><legend>Cosa</legend>
+      <div class="vf-row">
+        <label class="vf-label">Titolo<input class="vf-input" id="us-titolo" placeholder="es. Visita al museo" value="${escHtml(u.titolo || '')}"/></label>
+        <label class="vf-label">Luogo<input class="vf-input" id="us-luogo" placeholder="es. Museo civico" value="${escHtml(u.luogo || '')}"/></label>
       </div>
-    </label>
-    <label class="vf-label">Note<textarea class="vf-input" id="us-note" placeholder="Note aggiuntive…">${escHtml(u.note || '')}</textarea></label>`;
+    </fieldset>
+    <fieldset class="ev-group"><legend>Quando</legend>
+      <div class="vf-row vf-row-3">
+        <label class="vf-label">Giorno<input type="date" class="vf-input" id="us-data" value="${escHtml(u.data || todayISO())}"/></label>
+        <label class="vf-label">Inizio<input type="time" class="vf-input" id="us-ora-inizio" value="${escHtml(u.oraInizio || '')}"/></label>
+        <label class="vf-label">Fine<input type="time" class="vf-input" id="us-ora-fine" value="${escHtml(u.oraFine || '')}"/></label>
+      </div>
+    </fieldset>
+    <fieldset class="ev-group"><legend>Classi</legend>
+      <div class="vf-chip-picker" id="us-classi-picker" role="group" aria-label="Classi">${allClasses(state.students, state.year, 'all').map(c => `
+        <button type="button" class="vf-chip-toggle ${usSelectedClassi.has(c) ? 'active' : ''}" aria-pressed="${usSelectedClassi.has(c)}" data-classe="${escHtml(c)}" style="${clsStyle(c)}">${escHtml(c)}</button>`).join('') || '<p class="ev-hint">Nessuna classe nell\'anno selezionato.</p>'}
+      </div>
+    </fieldset>
+    <fieldset class="ev-group"><legend>Note</legend>
+      <textarea class="vf-input" id="us-note" aria-label="Note" placeholder="Accompagnatori, mezzi, autorizzazioni…">${escHtml(u.note || '')}</textarea>
+    </fieldset>`;
 }
 function wireUsClassiPicker() {
   document.querySelectorAll('#us-classi-picker .vf-chip-toggle').forEach(btn => btn.addEventListener('click', () => {
     const c = btn.dataset.classe;
     if (usSelectedClassi.has(c)) usSelectedClassi.delete(c); else usSelectedClassi.add(c);
     btn.classList.toggle('active', usSelectedClassi.has(c));
+    btn.setAttribute('aria-pressed', usSelectedClassi.has(c));
   }));
 }
 let uscitaCtx = null;
@@ -4673,8 +5543,9 @@ function openUscita(anno, id) {
   if (!u) return;
   uscitaCtx = { anno, id };
   document.getElementById('uscita-title').textContent = 'Modifica uscita didattica';
-  document.getElementById('uscita-body').innerHTML = uscitaFormBody(u);
+  document.getElementById('uscita-body').innerHTML = newEventKindPickerHtml(null, u.data) + uscitaFormBody(u);
   wireUsClassiPicker();
+  wireEventHead('uscita');
   document.getElementById('uscita-delete').classList.remove('hidden');
   document.getElementById('uscita-overlay').classList.remove('hidden');
 }
@@ -4683,8 +5554,8 @@ function openUscitaNew(defaults = {}) {
   // La classe portata da un altro modale vale solo se compare fra le chip
   // selezionabili, altrimenti resterebbe selezionata ma invisibile
   const classi = defaults.classe && allClasses(state.students, state.year, 'all').includes(defaults.classe) ? [defaults.classe] : [];
-  document.getElementById('uscita-title').textContent = 'Nuova uscita didattica';
-  document.getElementById('uscita-body').innerHTML = newEventKindPickerHtml('uscita') + uscitaFormBody({ data: defaults.data || todayISO(), classi });
+  document.getElementById('uscita-title').textContent = 'Nuovo evento';
+  document.getElementById('uscita-body').innerHTML = newEventKindPickerHtml('uscita', defaults.data) + uscitaFormBody({ data: defaults.data || todayISO(), classi });
   wireUsClassiPicker();
   wireNewEventKindPicker('uscita');
   document.getElementById('uscita-delete').classList.add('hidden');
@@ -4697,8 +5568,8 @@ onSave('uscita-save', async () => {
   const val = id => document.getElementById(id)?.value.trim() ?? '';
   const data = val('us-data');
   const titolo = val('us-titolo');
-  if (!data) { alert('Il giorno è obbligatorio.'); return; }
-  if (!titolo) { alert('Il titolo è obbligatorio.'); return; }
+  if (!data) { uiAlert('Il giorno è obbligatorio.'); return; }
+  if (!titolo) { uiAlert('Il titolo è obbligatorio.'); return; }
   const attrs = { titolo, data, oraInizio: val('us-ora-inizio'), oraFine: val('us-ora-fine'), luogo: val('us-luogo'), classi: [...usSelectedClassi], note: val('us-note') };
   const anno = annoFromData(data);
   try {
@@ -4714,16 +5585,16 @@ onSave('uscita-save', async () => {
     }
     closeUscita();
     renderAll();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 document.getElementById('uscita-delete').addEventListener('click', async () => {
   if (!uscitaCtx) return;
-  if (!confirm('Eliminare questa uscita didattica?')) return;
+  if (!await uiConfirm('Eliminare questa uscita didattica?')) return;
   try {
     await DB.removeUscita(uscitaCtx.anno, uscitaCtx.id);
     closeUscita();
     renderAll();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // ── Pagina Nota (Colloquio/Appuntamento): non modale, sostituisce il main
@@ -4788,7 +5659,7 @@ onSave('note-save', async () => {
       const rec = DB.getAppuntamenti(ctx.anno).find(x => x.id === ctx.id);
       syncAppuntamentoToGCal(ctx.anno, ctx.id, rec, rec.gcalEventId);
     }
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 
 // ── Data helpers condivisi da Lezioni/Orario ─────────────────────────
@@ -4830,7 +5701,7 @@ async function inlineUpdateLezione(anno, id, patch) {
     }
     await DB.updateLezione(anno, id, patch);
     renderAll();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 }
 function startOfWeek(dateStr) {
   const d = new Date(dateStr + 'T00:00:00');
@@ -4867,6 +5738,7 @@ function renderLezioni() {
   document.querySelectorAll('#lez-view-toggle .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.lv === state.lezView));
   document.getElementById('btn-lezioni-raggruppa').classList.toggle('hidden', state.lezView !== 'elenco');
   syncRaggruppaBtn('lezioni');
+  document.querySelectorAll('#view-lezioni .tb-nav').forEach(n => n.classList.toggle('hidden', n.dataset.nav !== state.lezView));
 
   const rows = lezioniRowsSorted();
   document.getElementById('lezioni-count').textContent = `${rows.length} lezion${rows.length === 1 ? 'e' : 'i'}`;
@@ -4921,7 +5793,6 @@ function renderLezioniElenco(rows) {
     const key = anno + '|' + l.id;
     return `
       <tr class="lez-row ${state.lezioniSelected.has(key) ? 'selected' : ''}" data-anno="${escHtml(anno)}" data-id="${l.id}" data-key="${escHtml(key)}">
-        <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
         <td><input type="date" class="vf-input lez-field" data-f="data" value="${escHtml(l.data)}"/></td>
         <td class="col-hide-m vt-mono">${dowLabel(l.data)}</td>
         <td class="col-hide-m"><input type="number" class="vf-input lez-field" data-f="ora" min="1" max="${ORE_MAX}" value="${escHtml(l.ora || '')}"/></td>
@@ -4931,7 +5802,6 @@ function renderLezioniElenco(rows) {
       </tr>`;
   };
   const lezioniThead = `
-      <th></th>
       <th class="sortable" data-sort="data">Data${sortIcon('lezioni', 'data')}</th>
       <th class="col-hide-m">Giorno</th>
       <th class="col-hide-m sortable" data-sort="ora">Ora${sortIcon('lezioni', 'ora')}</th>
@@ -4979,14 +5849,53 @@ function renderLezioniElenco(rows) {
 
 // Griglia come l'Orario: prima colonna sempre ora 1..ORE_MAX, colonne = giorni
 // (mai la domenica; niente sabato se disattivato in Orario per quell'anno)
+// La settimana sul telefono (il CSS mostra questa al posto della griglia): in
+// alto i giorni, con un quadratino del colore di ogni lezione; sotto, il giorno
+// scelto ora per ora. Così sta tutto nella larghezza dello schermo.
+function lezGiornoHtml({ days, anno, byDate, apptByDate, usciteByDate, usciteExtraByDate, oreMostrate, periodiSett }) {
+  const oggi = todayISO(), isos = days.map(toISO);
+  if (!isos.includes(state.lezDay)) state.lezDay = isos.includes(oggi) ? oggi : isos[0];
+  const sel = state.lezDay;
+  const lezDi = iso => [...(byDate[iso] || [])].sort((x, y) => (+x.l.ora || 99) - (+y.l.ora || 99));
+  const tabs = days.map((d, i) => {
+    const iso = isos[i], lez = lezDi(iso);
+    return `<button type="button" class="lezg-tab ${iso === oggi ? 'is-today' : ''}" data-lez-day="${iso}" aria-pressed="${iso === sel}" aria-label="${escHtml(fmtGiornoLungo(iso))}, ${lez.length} lezion${lez.length === 1 ? 'e' : 'i'}">
+      <span>${DOW_LABELS[(d.getDay() + 6) % 7]}</span><b>${d.getDate()}</b>
+      <span class="lezg-dots">${lez.map(({ l }) => `<i style="${clsStyle(l.classe)}"></i>`).join('')}</span>
+    </button>`;
+  }).join('');
+  const vac = vacanzaDi(sel), lez = lezDi(sel);
+  const usciteOra = (usciteByDate[sel] || []).filter(it => it.periodi.length);
+  const uscitaHtml = ({ anno: a, u }) => `<div class="week-uscita-chip" data-tipo="uscita" data-anno="${escHtml(a)}" data-id="${u.id}">${escHtml(u.titolo)}</div>`;
+  const extra = (apptByDate[sel] || []).map(({ anno: a, appt }) =>
+    `<div class="week-appt-chip" data-tipo="appuntamento" data-anno="${escHtml(a)}" data-id="${appt.id}">${appt.ora ? escHtml(appt.ora) + ' · ' : ''}${escHtml(appt.oggetto || TIPI_APPUNTAMENTO[appt.tipo] || appt.tipo)}</div>`)
+    .concat((usciteExtraByDate[sel] || []).map(uscitaHtml));
+  const riga = (ora, contenuto) => `<div class="lezg-row"><div class="lezg-ora">${ora ? `<span class="ora-mark">${ora}ª</span>${periodiSett[ora]?.inizio ? `<span>${escHtml(periodiSett[ora].inizio)}</span>` : ''}` : ''}</div><div class="lezg-cell">${contenuto}</div></div>`;
+  const senzaOra = lez.filter(({ l }) => !(+l.ora >= 1 && +l.ora <= oreMostrate));
+  return `
+  <div class="lezg">
+    <div class="lezg-tabs" role="group" aria-label="Giorni della settimana" style="--week-cols:${days.length}">${tabs}</div>
+    <h3 class="lezg-title">${escHtml(fmtGiornoLungo(sel))}</h3>
+    ${vac ? `<p class="lezg-vac">${escHtml(vacanzaLabel(vac))}</p>` : ''}
+    ${extra.length ? `<div class="lezg-extra">${extra.join('')}</div>` : ''}
+    ${[...Array(oreMostrate)].map((_, i) => {
+      const ora = i + 1;
+      const qui = lez.filter(({ l }) => +l.ora === ora), usc = usciteOra.filter(it => it.periodi.includes(ora));
+      if (!qui.length && !usc.length) return vac ? '' : riga(ora, `<button type="button" class="lezg-add" data-date="${sel}" data-ora="${ora}" aria-label="Aggiungi una lezione alla ${ora}ª ora">Aggiungi lezione</button>`);
+      return riga(ora, usc.map(uscitaHtml).join('') + qui.map(({ anno: a, l }) => lezCardHtml(a, l)).join(''));
+    }).join('')}
+    ${senzaOra.length ? riga('', senzaOra.map(({ anno: a, l }) => lezCardHtml(a, l)).join('')) : ''}
+  </div>`;
+}
 function renderLezioniSettimana() {
   if (!state.lezRefDate) state.lezRefDate = todayISO();
   const start = startOfWeek(state.lezRefDate);
   const anno = annoFromData(toISO(start));
   const numGiorni = giorniAttivi(anno).length;
   const days = [...Array(numGiorni)].map((_, i) => addDays(start, i));
-  document.getElementById('lez-week-label').textContent =
-    `${days[0].toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })} – ${days[days.length - 1].toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  // Sul telefono l'anno non si mostra, per stare su una riga
+  document.getElementById('lez-week-label').innerHTML =
+    `${days[0].toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })} – ${days[days.length - 1].toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}<span class="lbl-anno"> ${days[days.length - 1].getFullYear()}</span>`;
 
   const byDate = {};
   lezioniRows().forEach(({ anno: a, l }) => { (byDate[l.data] ||= []).push({ anno: a, l }); });
@@ -5016,6 +5925,15 @@ function renderLezioniSettimana() {
   });
   const hasUsciteExtra = Object.keys(usciteExtraByDate).length > 0;
 
+  // Solo le ore che servono: fino all'ultima con una fascia oraria, una lezione
+  // o un'uscita in questa settimana, e mai meno di 6. Le altre si aggiungono da
+  // "Nuova lezione", dove si sceglie l'ora.
+  const periodiSett = orarioConfigForDate(anno, toISO(start))?.periodi || {};
+  const oreMostrate = Math.min(ORE_MAX, Math.max(6,
+    ...Object.keys(periodiSett).filter(o => periodiSett[o]?.inizio).map(Number),
+    ...days.flatMap(d => (byDate[toISO(d)] || []).map(({ l }) => +l.ora || 0)),
+    ...Object.values(usciteByDate).flat().flatMap(it => it.periodi)));
+
   // Griglia CSS (non <table>): con table-layout anche "fixed" un contenuto
   // interno senza vincoli (testo lungo di classe/materia) può comunque forzare
   // una colonna più larga delle altre — con minmax(0,1fr) sulle colonne-giorno
@@ -5025,45 +5943,46 @@ function renderLezioniSettimana() {
     <div class="week-grid-head"></div>
     ${days.map(d => {
       const iso = toISO(d);
-      return `<div class="week-grid-head ${iso === today ? 'week-today-head' : ''}">${DOW_LABELS[(d.getDay() + 6) % 7]} ${d.getDate()}</div>`;
+      const vac = vacanzaDi(iso);
+      return `<div class="week-grid-head ${iso === today ? 'week-today-head' : ''} ${vac ? 'is-vacanza' : ''}" ${vac ? `title="${escHtml(vacanzaLabel(vac))}"` : ''}>${DOW_LABELS[(d.getDay() + 6) % 7]} ${d.getDate()}${vac ? `<div class="vac-label">${escHtml(vacanzaLabel(vac))}</div>` : ''}</div>`;
     }).join('')}
     ${hasAppt ? `<div class="week-extra-label">Appunt.</div>${days.map(d => {
       const iso = toISO(d);
       const items = apptByDate[iso] || [];
       return `<div class="week-extra-cell">${items.map(({ anno: a, appt }) => `
-          <div class="week-appt-chip" data-anno="${escHtml(a)}" data-id="${appt.id}" title="${escHtml(TIPI_APPUNTAMENTO[appt.tipo] || appt.tipo)}${appt.oggetto ? ' · ' + escHtml(appt.oggetto) : ''}">${appt.ora ? escHtml(appt.ora) + ' · ' : ''}${escHtml(appt.oggetto || TIPI_APPUNTAMENTO[appt.tipo] || appt.tipo)}</div>`).join('')}</div>`;
+          <div class="week-appt-chip" data-tipo="appuntamento" data-anno="${escHtml(a)}" data-id="${appt.id}" title="${escHtml(TIPI_APPUNTAMENTO[appt.tipo] || appt.tipo)}${appt.oggetto ? ' · ' + escHtml(appt.oggetto) : ''}">${appt.ora ? escHtml(appt.ora) + ' · ' : ''}${escHtml(appt.oggetto || TIPI_APPUNTAMENTO[appt.tipo] || appt.tipo)}</div>`).join('')}</div>`;
     }).join('')}` : ''}
     ${hasUsciteExtra ? `<div class="week-extra-label">Uscite</div>${days.map(d => {
       const iso = toISO(d);
       const items = usciteExtraByDate[iso] || [];
       return `<div class="week-extra-cell">${items.map(({ anno: a, u }) => `
-          <div class="week-uscita-chip" data-anno="${escHtml(a)}" data-id="${u.id}" title="${escHtml([u.titolo, (u.classi || []).join(', '), u.luogo].filter(Boolean).join(' · '))}">${escHtml(u.titolo)}</div>`).join('')}</div>`;
+          <div class="week-uscita-chip" data-tipo="uscita" data-anno="${escHtml(a)}" data-id="${u.id}" title="${escHtml([u.titolo, (u.classi || []).join(', '), u.luogo].filter(Boolean).join(' · '))}">${escHtml(u.titolo)}</div>`).join('')}</div>`;
     }).join('')}` : ''}
-    ${[...Array(ORE_MAX)].map((_, i) => {
+    ${[...Array(oreMostrate)].map((_, i) => {
       const ora = i + 1;
-      const last = i === ORE_MAX - 1;
-      return `<div class="week-ora-label ${last ? 'no-border' : ''}">${ora}ª</div>${days.map(d => {
+      const last = i === oreMostrate - 1;
+      return `<div class="week-ora-label ${last ? 'no-border' : ''}"><span class="ora-mark">${ora}ª</span></div>${days.map(d => {
         const iso = toISO(d);
         const cellRows = (byDate[iso] || []).filter(({ l }) => (+l.ora || 0) === ora);
         const usciteCell = (usciteByDate[iso] || []).filter(it => it.periodi.includes(ora));
-        return `<div class="week-cell ${last ? 'no-border' : ''}">
+        const vac = vacanzaDi(iso);
+        return `<div class="week-cell ${last ? 'no-border' : ''} ${vac ? 'is-vacanza' : ''}">
             ${usciteCell.map(({ anno: a, u }) => `
-              <div class="week-uscita-chip week-uscita-chip-cell" data-anno="${escHtml(a)}" data-id="${u.id}" title="${escHtml([u.titolo, (u.classi || []).join(', '), u.luogo].filter(Boolean).join(' · '))}">${escHtml(u.titolo)}</div>`).join('')}
-            ${cellRows.map(({ anno: a, l }) => `
-              <div class="lez-card" data-anno="${escHtml(a)}" data-id="${l.id}" style="--cls-color:${colorOfClasse(l.classe)}">
-                <div class="lc-top">
-                  <span class="lc-classe">${escHtml(l.classe || 'Lezione')}</span>
-                  ${lezioneTipoEffettivo(l) ? `<span class="tipo-badge">${lezioneTipoEffettivo(l) === 'verifica' ? 'Verifica' : 'Interrogazione'}</span>` : ''}
-                </div>
-                ${l.materia ? `<div class="lc-materia-txt">${escHtml(l.materia)}</div>` : ''}
-                ${l.argomento ? `<div class="lc-arg">${escHtml(l.argomento)}</div>` : ''}
-              </div>`).join('')}
-            ${!cellRows.length && !usciteCell.length ? `<div class="week-add" data-date="${iso}" data-ora="${ora}">+</div>` : ''}
+              <div class="week-uscita-chip week-uscita-chip-cell" data-tipo="uscita" data-anno="${escHtml(a)}" data-id="${u.id}" title="${escHtml([u.titolo, (u.classi || []).join(', '), u.luogo].filter(Boolean).join(' · '))}">${escHtml(u.titolo)}</div>`).join('')}
+            ${cellRows.map(({ anno: a, l }) => lezCardHtml(a, l)).join('')}
+            ${!cellRows.length && !usciteCell.length && !vac ? `<div class="week-add" data-date="${iso}" data-ora="${ora}">+</div>` : ''}
           </div>`;
       }).join('')}`;
     }).join('')}
-  </div>`;
+  </div>` + lezGiornoHtml({ days, anno, byDate, apptByDate, usciteByDate, usciteExtraByDate, oreMostrate, periodiSett });
 
+  document.querySelectorAll('#lez-week-wrap [data-lez-day]').forEach(b => b.addEventListener('click', () => {
+    state.lezDay = b.dataset.lezDay;
+    renderLezioniSettimana();
+    document.querySelector(`#lez-week-wrap [data-lez-day="${state.lezDay}"]`)?.focus({ preventScroll: true });
+  }));
+  document.querySelectorAll('#lez-week-wrap .lezg-add').forEach(b =>
+    b.addEventListener('click', () => openLezioneNew(b.dataset.date, b.dataset.ora)));
   document.querySelectorAll('#lez-week-wrap .lez-card').forEach(c =>
     c.addEventListener('click', () => openLezione(c.dataset.anno, c.dataset.id)));
   document.querySelectorAll('#lez-week-wrap .week-add').forEach(b =>
@@ -5170,18 +6089,22 @@ function renderLezioniCalendario() {
   const CAL_MAX_SHOWN = 5;
 
   const itemChipHtml = item => {
-    if (item.tipo === 'lezione') return `<div class="cal-lesson" style="--cls-color:${colorOfClasse(item.l.classe)}" title="${escHtml([item.l.classe, item.l.materia, item.l.argomento].filter(Boolean).join(' · '))}">${escHtml([item.l.classe, item.l.materia, item.l.argomento].filter(Boolean).join(' · ') || '—')}</div>`;
-    if (item.tipo === 'appuntamento') return `<div class="cal-lesson" style="--cls-color:var(--accent-amber)" title="${escHtml(TIPI_APPUNTAMENTO[item.a.tipo] || item.a.tipo)}${item.a.oggetto ? ' · ' + escHtml(item.a.oggetto) : ''}">${item.a.ora ? escHtml(item.a.ora) + ' · ' : ''}${escHtml(item.a.oggetto || TIPI_APPUNTAMENTO[item.a.tipo] || item.a.tipo)}</div>`;
+    if (item.tipo === 'lezione') {
+      const l = item.l, titolo = lezioneTitolo(l);
+      return `<div class="cal-lesson cal-lez" style="${clsStyle(l.classe)}" title="${escHtml([lezioneTesta(l), titolo].filter(Boolean).join('\n'))}"><b>${escHtml(l.classe || 'Lezione')}<span class="cl-materia">${l.classe && l.materia ? ' - ' : ' '}${escHtml(l.materia || '')}</span></b>${titolo ? `<span class="cl-titolo">${escHtml(titolo)}</span>` : ''}</div>`;
+    }
+    if (item.tipo === 'appuntamento') return `<div class="cal-lesson" data-tipo="appuntamento" title="${escHtml(TIPI_APPUNTAMENTO[item.a.tipo] || item.a.tipo)}${item.a.oggetto ? ' · ' + escHtml(item.a.oggetto) : ''}">${item.a.ora ? escHtml(item.a.ora) + ' · ' : ''}${escHtml(item.a.oggetto || TIPI_APPUNTAMENTO[item.a.tipo] || item.a.tipo)}</div>`;
     const oraLabel = item.u.oraFine ? `${item.u.oraInizio || '—'}–${item.u.oraFine}` : item.u.oraInizio;
-    return `<div class="cal-lesson" style="--cls-color:var(--accent-green)" title="${escHtml([item.u.titolo, (item.u.classi || []).join(', '), item.u.luogo].filter(Boolean).join(' · '))}">${oraLabel ? escHtml(oraLabel) + ' · ' : ''}${escHtml(item.u.titolo)}</div>`;
+    return `<div class="cal-lesson" data-tipo="uscita" title="${escHtml([item.u.titolo, (item.u.classi || []).join(', '), item.u.luogo].filter(Boolean).join(' · '))}">${oraLabel ? escHtml(oraLabel) + ' · ' : ''}${escHtml(item.u.titolo)}</div>`;
   };
   const dayCellHtml = d => {
     const iso = toISO(d);
     const dayItems = lezByDay[iso] || [];
     const shown = dayItems.slice(0, CAL_MAX_SHOWN);
     const extra = dayItems.length - shown.length;
-    return `<div class="cal-day ${d.getMonth() !== month ? 'outside' : ''} ${iso === today ? 'today' : ''}" data-date="${iso}">
-        <span class="cd-num">${d.getDate()}</span>
+    const vac = vacanzaDi(iso);
+    return `<div class="cal-day ${d.getMonth() !== month ? 'outside' : ''} ${iso === today ? 'today' : ''} ${vac ? 'is-vacanza' : ''}" data-date="${iso}" ${vac ? `title="${escHtml(vacanzaLabel(vac))}"` : ''}>
+        <span class="cd-num">${d.getDate()}</span>${vacBandHtml(vac, d, numCols)}
         <div class="cal-day-lessons">
           ${shown.map(itemChipHtml).join('')}
           ${extra > 0 ? `<div class="cal-lesson-more">+${extra} altr${extra === 1 ? 'a' : 'e'}</div>` : ''}
@@ -5199,6 +6122,7 @@ function renderLezioniCalendario() {
 
   grid.querySelectorAll('.cal-day').forEach(cell => cell.addEventListener('click', () => {
     state.lezRefDate = cell.dataset.date;
+    state.lezDay = cell.dataset.date;
     state.lezView = 'settimana';
     renderLezioni();
   }));
@@ -5218,6 +6142,7 @@ document.getElementById('lez-week-next').addEventListener('click', () => {
 });
 document.getElementById('lez-week-today').addEventListener('click', () => {
   state.lezRefDate = todayISO();
+  state.lezDay = null; // di nuovo su oggi, se è un giorno di scuola
   renderLezioniSettimana();
 });
 document.getElementById('lez-month-prev').addEventListener('click', () => {
@@ -5245,7 +6170,7 @@ function calEventsFor(sources) {
     rows.push({
       tipo: 'colloquio', anno, id: c.id, data: c.data, ora: c.ora || '', sortOra: c.ora || '',
       label: 'Colloquio' + (s ? ' · ' + s.cognome + ' ' + s.nome : ''),
-      sub: c.partecipanti || '', color: 'var(--accent-blue)',
+      sub: c.partecipanti || '',
     });
   });
   if (sources.appuntamenti) appuntamentiRows().forEach(({ anno, a }) => rows.push({
@@ -5254,11 +6179,11 @@ function calEventsFor(sources) {
     // tipologia: la tipologia (Collegio/Consiglio/…) resta come sotto-info,
     // finché l'oggetto non è compilato (es. bozza veloce) allora fa da titolo.
     label: a.oggetto || TIPI_APPUNTAMENTO[a.tipo] || a.tipo,
-    sub: TIPI_APPUNTAMENTO[a.tipo] || a.tipo, color: 'var(--accent-amber)',
+    sub: TIPI_APPUNTAMENTO[a.tipo] || a.tipo,
   }));
   if (sources.uscite) usciteRows().forEach(({ anno, u }) => rows.push({
     tipo: 'uscita', anno, id: u.id, data: u.data, ora: u.oraInizio || '', sortOra: u.oraInizio || '',
-    label: u.titolo, sub: [(u.classi || []).join(', '), u.luogo].filter(Boolean).join(' · '), color: 'var(--accent-green)',
+    label: u.titolo, sub: [(u.classi || []).join(', '), u.luogo].filter(Boolean).join(' · '),
   }));
   return rows.sort((x, y) => (x.data + x.sortOra).localeCompare(y.data + y.sortOra));
 }
@@ -5273,7 +6198,10 @@ function renderCalendario() {
   document.getElementById('cal-agenda-view').classList.toggle('hidden', state.calView !== 'agenda');
   document.getElementById('cal-elenco-view').classList.toggle('hidden', state.calView !== 'elenco');
   document.querySelectorAll('#cal-view-toggle .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.calv === state.calView));
-  document.querySelectorAll('#cal-legend .cal-legend-chip').forEach(b => b.classList.toggle('active', state.calFilters[b.dataset.src]));
+  document.querySelectorAll('#cal-legend .cal-legend-chip').forEach(b => {
+    b.classList.toggle('active', state.calFilters[b.dataset.src]);
+    b.setAttribute('aria-pressed', String(!!state.calFilters[b.dataset.src]));
+  });
   if (state.calView === 'settimana') renderCalSettimana();
   else if (state.calView === 'mese') renderCalMese();
   else if (state.calView === 'elenco') renderEventiElenco();
@@ -5281,6 +6209,10 @@ function renderCalendario() {
   const elenco = state.calView === 'elenco';
   document.getElementById('eventi-count').classList.toggle('hidden', !elenco);
   document.getElementById('btn-eventi-raggruppa').classList.toggle('hidden', !elenco);
+  document.querySelectorAll('#view-calendario .tb-nav').forEach(n => n.classList.toggle('hidden', n.dataset.nav !== state.calView));
+  // Agenda ed Elenco mostrano già tutti gli eventi: lì la lista accanto non serve
+  document.getElementById('cal-prossimi-sec').classList.toggle('hidden', elenco || state.calView === 'agenda');
+  renderCalProssimi();
   renderColloquioSlots(); // modale Orario di ricevimento, se aperto
 }
 
@@ -5288,7 +6220,6 @@ function renderCalendario() {
 // Chiave di selezione "tipo|anno|id" (l'anno contiene "/", mai "|")
 function eventoKey(tipo, anno, id) { return `${tipo}|${anno}|${id}`; }
 function eventoKeyParts(k) { const [tipo, anno, id] = k.split('|'); return { tipo, anno, id }; }
-const TIPO_EVENTO_COLOR = { colloquio: '#5b9bff', uscita: '#2ecc71' };
 // Righe normalizzate (un formato per tutti e tre i tipi), filtrate dalla
 // legenda. Qui compaiono anche gli slot di ricevimento non ancora prenotati
 // ("Libero"), che il calendario invece non mostra.
@@ -5299,7 +6230,7 @@ function eventiRows() {
     const s = state.students.find(x => x.id === c.studenteId);
     rows.push({
       tipo: 'colloquio', anno, id: c.id, data: c.data, ora: c.ora || '',
-      tipoLabel: 'Colloquio', tipoColor: TIPO_EVENTO_COLOR.colloquio,
+      tipoLabel: 'Colloquio',
       titolo: s ? `${s.cognome} ${s.nome}` : '', libero: !colloquioCompilato(c),
       classi: s && classeOf(s, anno) ? [classeOf(s, anno)] : [],
       dettagli: c.partecipanti || '', note: richToPlainText(c.note), meetLink: c.meetLink || '', nota: true,
@@ -5308,7 +6239,7 @@ function eventiRows() {
   if (f.appuntamenti) appuntamentiRows().forEach(({ anno, a }) => rows.push({
     tipo: 'appuntamento', anno, id: a.id, data: a.data,
     ora: a.oraFine ? `${a.ora || '—'}–${a.oraFine}` : (a.ora || ''),
-    tipoLabel: TIPI_APPUNTAMENTO[a.tipo] || a.tipo, tipoColor: TIPI_APPUNTAMENTO_COLORS[a.tipo] || colorOfName(a.tipo),
+    tipoLabel: TIPI_APPUNTAMENTO[a.tipo] || a.tipo,
     titolo: a.oggetto || '', classi: a.classe ? [a.classe] : [],
     dettagli: [a.modalita === 'online' ? 'Online' : 'In presenza', a.luogo].filter(Boolean).join(' · '),
     note: richToPlainText(a.note), meetLink: a.meetLink || '', nota: true,
@@ -5316,7 +6247,7 @@ function eventiRows() {
   if (f.uscite) usciteRows().forEach(({ anno, u }) => rows.push({
     tipo: 'uscita', anno, id: u.id, data: u.data,
     ora: u.oraFine ? `${u.oraInizio || '—'}–${u.oraFine}` : (u.oraInizio || ''),
-    tipoLabel: 'Uscita didattica', tipoColor: TIPO_EVENTO_COLOR.uscita,
+    tipoLabel: 'Uscita didattica',
     titolo: u.titolo || '', classi: u.classi || [], dettagli: u.luogo || '', note: u.note || '', meetLink: '', nota: false,
   }));
   return rows.sort((x, y) => (x.data + x.ora).localeCompare(y.data + y.ora));
@@ -5327,12 +6258,11 @@ function eventoRowHtml(r) {
   const titolo = r.libero ? '<span class="stat-sub">Libero</span>' : escHtml(r.titolo || '—');
   const note = r.note.length > 40 ? r.note.slice(0, 40) + '…' : r.note;
   return `<tr class="row-selectable ${state.eventiSelected.has(key) ? 'selected' : ''}" data-key="${escHtml(key)}">
-      <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
       <td class="vt-mono">${fmtData(r.data)}</td>
       <td class="vt-mono">${escHtml(r.ora || '—')}</td>
-      <td><span class="tag-pill" style="--pill-color:${r.tipoColor}">${escHtml(r.tipoLabel)}</span></td>
+      <td><span class="tag-pill" data-tipo="${r.tipo}">${escHtml(r.tipoLabel)}</span></td>
       <td ${r.nota ? `class="name-open" data-tipo="${r.tipo}" data-anno="${escHtml(r.anno)}" data-id="${r.id}" title="Apri la nota"` : ''}>${titolo}</td>
-      <td>${r.classi.length ? r.classi.map(c => `<span class="classe-chip" style="--cls-color:${colorOfClasse(c)}">${escHtml(c)}</span>`).join(' ') : '<span class="stat-sub">—</span>'}</td>
+      <td>${r.classi.length ? r.classi.map(c => `<span class="classe-chip" style="${clsStyle(c)}">${escHtml(c)}</span>`).join(' ') : '<span class="stat-sub">—</span>'}</td>
       <td class="col-hide-m">${escHtml(r.dettagli || '—')}</td>
       <td class="col-hide-m stat-sub" title="${escHtml(r.note)}">${escHtml(note)}</td>
       <td class="vt-actions">${r.meetLink ? `<a class="grade-meet" href="${escHtml(r.meetLink)}" target="_blank" rel="noopener" title="Apri link Meet" onclick="event.stopPropagation()">${MEET_ICON}</a>` : ''}</td>
@@ -5349,7 +6279,7 @@ function renderEventiElenco() {
   const wrap = document.getElementById('eventi-wrap');
   const panel = wrap.closest('.table-panel');
   const groupsWrap = document.getElementById('eventi-groups');
-  const thead = `<th></th><th>Data</th><th>Ora</th><th>Tipo</th><th>Titolo</th><th>Classe</th><th class="col-hide-m">Dettagli</th><th class="col-hide-m">Note</th><th></th>`;
+  const thead = `<th>Data</th><th>Ora</th><th>Tipo</th><th>Titolo</th><th>Classe</th><th class="col-hide-m">Dettagli</th><th class="col-hide-m">Note</th><th></th>`;
   if (!rows.length) { wrap.innerHTML = ''; panel.classList.add('hidden'); groupsWrap.classList.add('hidden'); groupsWrap.innerHTML = ''; return; }
   let container;
   if (state.raggruppa.eventi) {
@@ -5399,7 +6329,7 @@ document.getElementById('btn-eventi-select-all').addEventListener('click', () =>
 document.getElementById('btn-eventi-elimina-bulk').addEventListener('click', async () => {
   const sel = [...state.eventiSelected].map(eventoKeyParts);
   if (!sel.length) return;
-  if (!confirm(`Eliminare ${sel.length} event${sel.length === 1 ? 'o' : 'i'}? L'azione è irreversibile.`)) return;
+  if (!await uiConfirm(`Eliminare ${sel.length} event${sel.length === 1 ? 'o' : 'i'}? L'azione è irreversibile.`)) return;
   try {
     // id degli eventi gemelli su Google Calendar, letti prima di eliminare
     const gcalIds = sel.map(({ tipo, anno, id }) =>
@@ -5413,7 +6343,7 @@ document.getElementById('btn-eventi-elimina-bulk').addEventListener('click', asy
     state.eventiSelected.clear();
     renderAll();
     gcalIds.forEach(gid => GCal.deleteEvent(gid));
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // Modale "Orario di ricevimento" (prima era un pannello della sezione Colloqui)
@@ -5429,12 +6359,14 @@ document.getElementById('ricevimento-close').addEventListener('click', closeRice
 function openNuovoEvento(data) {
   const defaults = { data: data || todayISO() };
   const f = state.calFilters;
-  if (f.colloqui) openColloquioNew(defaults);
-  else if (f.appuntamenti) openAppuntamentoNew(defaults);
-  else if (f.uscite) openUscitaNew(defaults);
-  else openColloquioNew(defaults);
+  // L'ultimo tipo usato, se è fra quelli visibili in Calendario; altrimenti
+  // il primo tipo acceso nella legenda. La lezione resta a un clic nel selettore.
+  const visible = { colloquio: f.colloqui, appuntamento: f.appuntamenti, uscita: f.uscite };
+  const last = state.lastEventKind;
+  const kind = last && visible[last] ? last
+    : f.colloqui ? 'colloquio' : f.appuntamenti ? 'appuntamento' : f.uscite ? 'uscita' : 'colloquio';
+  OPEN_NEW_EVENT[kind](defaults);
 }
-document.getElementById('btn-add-evento').addEventListener('click', () => openNuovoEvento());
 document.querySelectorAll('#cal-view-toggle .seg-btn').forEach(btn => btn.addEventListener('click', () => {
   state.calView = btn.dataset.calv;
   renderCalendario();
@@ -5463,9 +6395,10 @@ function renderCalSettimana() {
       ${days.map(d => {
         const iso = toISO(d);
         const items = byDate[iso] || [];
-        return `<div class="cal-week-day ${iso === today ? 'today' : ''}" data-date="${iso}" title="Clic per un nuovo evento">
-          <div class="cal-week-day-head ${iso === today ? 'is-today' : ''}">${DOW_LABELS[(d.getDay() + 6) % 7]} ${d.getDate()}</div>
-          ${items.map(ev => `<div class="cal-week-chip" style="--chip-color:${ev.color}" data-tipo="${ev.tipo}" data-anno="${escHtml(ev.anno)}" data-id="${ev.id}" title="${escHtml([ev.label, ev.sub !== ev.label ? ev.sub : ''].filter(Boolean).join(' · '))}">${ev.ora ? escHtml(ev.ora) + ' · ' : ''}${escHtml(ev.label)}</div>`).join('')}
+        const vac = vacanzaDi(iso);
+        return `<div class="cal-week-day ${iso === today ? 'today' : ''} ${vac ? 'is-vacanza' : ''}" data-date="${iso}" title="${vac ? escHtml(vacanzaLabel(vac)) + ' · ' : ''}Clic per un nuovo evento">
+          <div class="cal-week-day-head ${iso === today ? 'is-today' : ''}">${DOW_LABELS[(d.getDay() + 6) % 7]} ${d.getDate()}${vac ? `<div class="vac-label">${escHtml(vacanzaLabel(vac))}</div>` : ''}</div>
+          ${items.map(ev => `<div class="cal-week-chip" data-tipo="${ev.tipo}" data-anno="${escHtml(ev.anno)}" data-id="${ev.id}" title="${escHtml([ev.label, ev.sub !== ev.label ? ev.sub : ''].filter(Boolean).join(' · '))}">${ev.ora ? escHtml(ev.ora) + ' · ' : ''}${escHtml(ev.label)}</div>`).join('')}
           ${!items.length ? '<div class="cal-week-empty">—</div>' : ''}
         </div>`;
       }).join('')}
@@ -5505,10 +6438,11 @@ function renderCalMese() {
     const dayItems = byDay[iso] || [];
     const shown = dayItems.slice(0, CAL_MAX_SHOWN);
     const extra = dayItems.length - shown.length;
-    return `<div class="cal-day ${d.getMonth() !== month ? 'outside' : ''} ${iso === today ? 'today' : ''}" data-date="${iso}">
-        <span class="cd-num">${d.getDate()}</span>
+    const vac = vacanzaDi(iso);
+    return `<div class="cal-day ${d.getMonth() !== month ? 'outside' : ''} ${iso === today ? 'today' : ''} ${vac ? 'is-vacanza' : ''}" data-date="${iso}" ${vac ? `title="${escHtml(vacanzaLabel(vac))}"` : ''}>
+        <span class="cd-num">${d.getDate()}</span>${vacBandHtml(vac, d, numCols)}
         <div class="cal-day-lessons">
-          ${shown.map(ev => `<div class="cal-lesson cal-ev" data-tipo="${ev.tipo}" data-anno="${escHtml(ev.anno)}" data-id="${ev.id}" style="--cls-color:${ev.color}" title="${escHtml([ev.label, ev.sub !== ev.label ? ev.sub : ''].filter(Boolean).join(' · '))}">${ev.ora ? escHtml(ev.ora) + ' · ' : ''}${escHtml(ev.label)}</div>`).join('')}
+          ${shown.map(ev => `<div class="cal-lesson cal-ev" data-tipo="${ev.tipo}" data-anno="${escHtml(ev.anno)}" data-id="${ev.id}" title="${escHtml([ev.label, ev.sub !== ev.label ? ev.sub : ''].filter(Boolean).join(' · '))}">${ev.ora ? escHtml(ev.ora) + ' · ' : ''}${escHtml(ev.label)}</div>`).join('')}
           ${extra > 0 ? `<div class="cal-lesson-more">+${extra} altr${extra === 1 ? 'a' : 'e'}</div>` : ''}
         </div>
       </div>`;
@@ -5536,6 +6470,19 @@ function renderCalMese() {
   grid.querySelectorAll('.cal-day').forEach(cell => cell.addEventListener('click', () => openNuovoEvento(cell.dataset.date)));
 }
 
+// Accanto a settimana e mese: i prossimi eventi, qualunque periodo si guardi
+function renderCalProssimi() {
+  const oggi = todayISO();
+  const events = calEventsFor(state.calFilters).filter(ev => ev.data >= oggi).slice(0, 8);
+  const list = document.getElementById('cal-prossimi');
+  list.innerHTML = events.map(ev => `
+    <div class="dash-item" data-tipo="${ev.tipo}" data-anno="${escHtml(ev.anno)}" data-id="${ev.id}" tabindex="0" role="button">
+      <div class="dash-item-top">${mkHtml(ev.tipo)}<span class="dash-item-ora">${escHtml([ev.data === oggi ? 'Oggi' : fmtData(ev.data), ev.ora].filter(Boolean).join(' · '))}</span></div>
+      <div class="dash-item-text">${escHtml(ev.label)}</div>
+    </div>`).join('') || '<p class="stat-sub">Nessun evento in programma.</p>';
+  list.querySelectorAll('.dash-item').forEach(div => div.addEventListener('click', () =>
+    openCalEvent({ tipo: div.dataset.tipo, anno: div.dataset.anno, id: div.dataset.id })));
+}
 function renderCalAgenda() {
   const events = calEventsFor(state.calFilters);
   const list = document.getElementById('cal-agenda-list');
@@ -5546,8 +6493,8 @@ function renderCalAgenda() {
     if (ev.data !== lastData) { html += `<div class="agenda-date-head">${fmtDateIt(ev.data)}</div>`; lastData = ev.data; }
     html += `<div class="dash-item" data-tipo="${ev.tipo}" data-anno="${escHtml(ev.anno)}" data-id="${ev.id}">
       <div class="dash-item-top">
-        <span class="mat-chip" style="--mat-color:${ev.color}">${escHtml(ev.ora || '—')}</span>
-        <span class="dash-item-classe">${escHtml(ev.label)}</span>
+        <span class="dash-item-ora">${escHtml(ev.ora || '—')}</span>${mkHtml(ev.tipo)}
+        <span class="dash-item-titolo">${escHtml(ev.label)}</span>
       </div>
       ${ev.sub && ev.sub !== ev.label ? `<div class="dash-item-text">${escHtml(ev.sub)}</div>` : ''}
     </div>`;
@@ -5636,45 +6583,52 @@ function lezioneFormBody(l, anno) {
   const classe = l.classe || '';
   const scadOpts = scadenzaOptions(anno, classe, l.data || todayISO(), l.scadenza);
   return `
-    <div class="vf-row">
-      <label class="vf-label">Data<input type="date" class="vf-input" id="lz-data" value="${escHtml(l.data || todayISO())}"/></label>
-      <label class="vf-label">Ora
-        <select class="vf-input" id="lz-ora">
-          <option value="">—</option>
-          ${[...Array(ORE_MAX)].map((_, i) => `<option value="${i + 1}" ${String(l.ora ?? '') === String(i + 1) ? 'selected' : ''}>${i + 1}ª</option>`).join('')}
+    <fieldset class="ev-group"><legend>Quando</legend>
+      <div class="vf-row">
+        <label class="vf-label">Data<input type="date" class="vf-input" id="lz-data" value="${escHtml(l.data || todayISO())}"/></label>
+        <label class="vf-label">Ora di lezione
+          <select class="vf-input" id="lz-ora">
+            <option value="">—</option>
+            ${[...Array(ORE_MAX)].map((_, i) => `<option value="${i + 1}" ${String(l.ora ?? '') === String(i + 1) ? 'selected' : ''}>${i + 1}ª ora</option>`).join('')}
+          </select>
+        </label>
+      </div>
+    </fieldset>
+    <fieldset class="ev-group"><legend>Classe e materia</legend>
+      <div class="vf-row">
+        <label class="vf-label">Classe
+          <input class="vf-input" id="lz-classe" list="lz-classi-list" value="${escHtml(classe)}" autocomplete="off"/>
+          <datalist id="lz-classi-list">${allClasses(state.students, anno, 'all').map(c => `<option value="${escHtml(c)}">`).join('')}</datalist>
+        </label>
+        <label class="vf-label">Materia
+          <input class="vf-input" id="lz-materia" list="lz-materie-list" value="${escHtml(l.materia || '')}" autocomplete="off"/>
+          <datalist id="lz-materie-list">${materieNamesLezioni().map(m => `<option value="${escHtml(m)}">`).join('')}</datalist>
+        </label>
+      </div>
+      <p class="ev-hint">Scegliendo data e ora, classe e materia si compilano dall'orario.</p>
+    </fieldset>
+    <fieldset class="ev-group"><legend>In classe</legend>
+      <label class="vf-label">Argomento
+        <div class="vf-copy-wrap">
+          <input class="vf-input" id="lz-argomento" value="${escHtml(l.argomento || '')}" placeholder="es. Moto rettilineo uniforme"/>
+          <button type="button" class="vf-copy-btn" data-copy-target="lz-argomento" title="Copia" aria-label="Copia argomento">${COPY_ICON_SVG}</button>
+        </div>
+      </label>
+      <label class="vf-label">Compiti
+        <div class="vf-copy-wrap">
+          <textarea class="vf-input vf-no-resize" id="lz-compiti" placeholder="es. Esercizi pag. 112 n. 1–10">${escHtml(l.compiti || '')}</textarea>
+          <button type="button" class="vf-copy-btn" data-copy-target="lz-compiti" title="Copia" aria-label="Copia compiti">${COPY_ICON_SVG}</button>
+        </div>
+      </label>
+      <label class="vf-label">Da consegnare per
+        <select class="vf-input" id="lz-scadenza">
+          <option value="__custom__">Altra data…</option>
+          <option value="" ${!l.scadenza ? 'selected' : ''}>Nessuna scadenza</option>
+          ${scadOpts.map(iso => `<option value="${iso}" ${l.scadenza === iso ? 'selected' : ''}>${escHtml(fmtDateIt(iso))}</option>`).join('')}
         </select>
+        <input type="date" class="vf-input hidden" id="lz-scadenza-custom"/>
       </label>
-    </div>
-    <div class="vf-row">
-      <label class="vf-label">Classe
-        <input class="vf-input" id="lz-classe" list="lz-classi-list" value="${escHtml(classe)}"/>
-        <datalist id="lz-classi-list">${allClasses(state.students, anno, 'all').map(c => `<option value="${escHtml(c)}">`).join('')}</datalist>
-      </label>
-      <label class="vf-label">Materia
-        <input class="vf-input" id="lz-materia" list="lz-materie-list" value="${escHtml(l.materia || '')}"/>
-        <datalist id="lz-materie-list">${materieNamesLezioni().map(m => `<option value="${escHtml(m)}">`).join('')}</datalist>
-      </label>
-    </div>
-    <label class="vf-label">Argomento
-      <div class="vf-copy-wrap">
-        <input class="vf-input" id="lz-argomento" value="${escHtml(l.argomento || '')}"/>
-        <button type="button" class="vf-copy-btn" data-copy-target="lz-argomento" title="Copia">${COPY_ICON_SVG}</button>
-      </div>
-    </label>
-    <label class="vf-label">Compiti
-      <div class="vf-copy-wrap">
-        <textarea class="vf-input vf-no-resize" id="lz-compiti">${escHtml(l.compiti || '')}</textarea>
-        <button type="button" class="vf-copy-btn" data-copy-target="lz-compiti" title="Copia">${COPY_ICON_SVG}</button>
-      </div>
-    </label>
-    <label class="vf-label">Scadenza compiti
-      <select class="vf-input" id="lz-scadenza">
-        <option value="__custom__">Altra data…</option>
-        <option value="" ${!l.scadenza ? 'selected' : ''}>Nessuna</option>
-        ${scadOpts.map(iso => `<option value="${iso}" ${l.scadenza === iso ? 'selected' : ''}>${escHtml(fmtDateIt(iso))}</option>`).join('')}
-      </select>
-      <input type="date" class="vf-input hidden" id="lz-scadenza-custom"/>
-    </label>`;
+    </fieldset>`;
 }
 
 // Ora/Data cambiano → propone classe+materia dall'orario di quel giorno/ora
@@ -5764,7 +6718,8 @@ function openLezione(anno, id) {
   if (!l) return;
   lezioneCtx = { anno, id };
   document.getElementById('lezione-title').textContent = 'Modifica lezione';
-  document.getElementById('lezione-body').innerHTML = lezioneFormBody(l, anno);
+  document.getElementById('lezione-body').innerHTML = newEventKindPickerHtml(null, l.data) + lezioneFormBody(l, anno);
+  wireEventHead('lezione');
   document.getElementById('lezione-delete').classList.remove('hidden');
   document.getElementById('lezione-overlay').classList.remove('hidden');
   wireLezioneFormEvents(anno);
@@ -5776,8 +6731,8 @@ function openLezioneNew(defaultData, defaultOra, defaultClasse) {
   const giorno = defaultOra ? isoDayGiorno(data) : null;
   const config = giorno ? orarioConfigForDate(anno, data) : null;
   const slot = config?.slots.find(sl => sl.giorno === giorno && sl.ora === +defaultOra);
-  document.getElementById('lezione-title').textContent = 'Nuova lezione';
-  document.getElementById('lezione-body').innerHTML = newEventKindPickerHtml('lezione') + lezioneFormBody({
+  document.getElementById('lezione-title').textContent = 'Nuovo evento';
+  document.getElementById('lezione-body').innerHTML = newEventKindPickerHtml('lezione', data) + lezioneFormBody({
     data, ora: defaultOra || '',
     classe: slot?.classe || defaultClasse || (state.klass !== 'all' ? state.klass : ''),
     materia: slot?.materia || '',
@@ -5793,20 +6748,54 @@ function openLezioneNew(defaultData, defaultOra, defaultClasse) {
 // evento senza chiudere e cercare la sezione giusta — es. dal "+" di Lezioni
 // si aggiunge direttamente un colloquio. Data (e classe, dove esiste) già
 // inserite vengono portate nel nuovo modale.
+const EV_ICON = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NEW_EVENT_KINDS = [
-  { kind: 'lezione', label: 'Lezione', body: 'lezione-body' },
-  { kind: 'colloquio', label: 'Colloquio', body: 'colloquio-body' },
-  { kind: 'appuntamento', label: 'Appuntamento', body: 'appuntamento-body' },
-  { kind: 'uscita', label: 'Uscita', body: 'uscita-body' },
+  { kind: 'lezione', label: 'Lezione', body: 'lezione-body', overlay: 'lezione-overlay', save: 'Salva lezione', dateId: 'lz-data',
+    icon: EV_ICON('<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/>') },
+  { kind: 'colloquio', label: 'Colloquio', body: 'colloquio-body', overlay: 'colloquio-overlay', save: 'Salva colloquio', dateId: 'cl-data',
+    icon: EV_ICON('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>') },
+  { kind: 'appuntamento', label: 'Appuntamento', body: 'appuntamento-body', overlay: 'appuntamento-overlay', save: 'Salva appuntamento', dateId: 'ap-data',
+    icon: EV_ICON('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>') },
+  { kind: 'uscita', label: 'Uscita', body: 'uscita-body', overlay: 'uscita-overlay', save: 'Salva uscita', dateId: 'us-data',
+    icon: EV_ICON('<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>') },
 ];
-function newEventKindPickerHtml(active) {
-  return `<div class="seg-toggle new-kind-picker">${NEW_EVENT_KINDS.map(k =>
-    `<button type="button" class="seg-btn ${k.kind === active ? 'active' : ''}" data-kind="${k.kind}">${k.label}</button>`).join('')}</div>`;
+// "Venerdì 28 novembre 2026": il giorno per esteso in testa alla modale
+function fmtGiornoLungo(iso) {
+  const d = new Date(String(iso || '') + 'T00:00:00');
+  if (isNaN(d)) return '';
+  const s = d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
+// Intestazione comune delle modali evento: il giorno per esteso e, quando è
+// un evento nuovo, il selettore del tipo (gruppo radio: frecce per cambiare)
+function newEventKindPickerHtml(active, dateISO) {
+  return `<div class="ev-head">
+    <p class="ev-day" data-ev-day>${escHtml(fmtGiornoLungo(dateISO || todayISO()))}</p>
+    ${active ? `<div class="ev-kinds" role="radiogroup" aria-label="Tipo di evento">${NEW_EVENT_KINDS.map(k => `
+      <button type="button" role="radio" class="ev-kind" data-kind="${k.kind}" aria-checked="${k.kind === active}" tabindex="${k.kind === active ? 0 : -1}">${k.icon}<span>${k.label}</span></button>`).join('')}
+    </div>` : ''}
+  </div>`;
+}
+// Il giorno in testa segue il campo data, e il pulsante dice cosa salva
+function wireEventHead(kind) {
+  const k = NEW_EVENT_KINDS.find(x => x.kind === kind);
+  const body = document.getElementById(k.body);
+  const dateEl = document.getElementById(k.dateId);
+  const dayEl = body.querySelector('[data-ev-day]');
+  if (dateEl && dayEl) dateEl.addEventListener('change', () => { dayEl.textContent = fmtGiornoLungo(dateEl.value); });
+  document.getElementById(`${kind}-save`).textContent = k.save;
+}
+const OPEN_NEW_EVENT = {
+  lezione: c => openLezioneNew(c.data, undefined, c.classe),
+  colloquio: c => openColloquioNew(c), appuntamento: c => openAppuntamentoNew(c), uscita: c => openUscitaNew(c),
+};
 function wireNewEventKindPicker(active) {
-  const body = document.getElementById(NEW_EVENT_KINDS.find(k => k.kind === active).body);
-  body.querySelectorAll('.new-kind-picker .seg-btn').forEach(btn => btn.addEventListener('click', () => {
-    const kind = btn.dataset.kind;
+  const k = NEW_EVENT_KINDS.find(x => x.kind === active);
+  const body = document.getElementById(k.body);
+  state.lastEventKind = active;
+  wireEventHead(active);
+  const radios = [...body.querySelectorAll('.ev-kinds .ev-kind')];
+  const switchTo = kind => {
     if (kind === active) return;
     const v = id => document.getElementById(id)?.value.trim() || '';
     const carry = {
@@ -5816,11 +6805,26 @@ function wireNewEventKindPicker(active) {
       uscita: () => ({ data: v('us-data'), classe: [...usSelectedClassi][0] || '' }),
     }[active]();
     ({ lezione: closeLezione, colloquio: closeColloquio, appuntamento: closeAppuntamento, uscita: closeUscita })[active]();
-    ({
-      lezione: c => openLezioneNew(c.data, undefined, c.classe),
-      colloquio: openColloquioNew, appuntamento: openAppuntamentoNew, uscita: openUscitaNew,
-    })[kind](carry);
-  }));
+    // Cambio di tipo nella stessa modale: niente animazione d'ingresso
+    const next = document.getElementById(NEW_EVENT_KINDS.find(x => x.kind === kind).overlay);
+    next.classList.add('ev-switch');
+    setTimeout(() => next.classList.remove('ev-switch'), 400);
+    OPEN_NEW_EVENT[kind](carry);
+    document.querySelector(`#${NEW_EVENT_KINDS.find(x => x.kind === kind).body} .ev-kind[aria-checked="true"]`)?.focus();
+  };
+  radios.forEach((btn, i) => {
+    btn.addEventListener('click', () => switchTo(btn.dataset.kind));
+    btn.addEventListener('keydown', e => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      switchTo(radios[(i + step + radios.length) % radios.length].dataset.kind);
+    });
+  });
+}
+// "+ Nuovo evento" generale (barra in alto): oggi, ultimo tipo usato
+function openNuovoEventoGenerale() {
+  OPEN_NEW_EVENT[state.lastEventKind || 'lezione']({ data: todayISO() });
 }
 function closeLezione() { document.getElementById('lezione-overlay').classList.add('hidden'); lezioneCtx = null; }
 document.getElementById('lezione-close').addEventListener('click', closeLezione);
@@ -5829,7 +6833,7 @@ document.getElementById('btn-add-lezione').addEventListener('click', () => openL
 onSave('lezione-save', async () => {
   const val = id => document.getElementById(id)?.value.trim() ?? '';
   const data = val('lz-data');
-  if (!data) { alert('La data è obbligatoria.'); return; }
+  if (!data) { uiAlert('La data è obbligatoria.'); return; }
   // Se "Altra data…" è ancora selezionata (l'utente non ha confermato una
   // data nel campo rivelato), ripiega sul suo valore invece del sentinella
   const scadRaw = val('lz-scadenza');
@@ -5859,16 +6863,16 @@ onSave('lezione-save', async () => {
     }
     closeLezione();
     renderAll();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 document.getElementById('lezione-delete').addEventListener('click', async () => {
   if (!lezioneCtx) return;
-  if (!confirm('Eliminare questa lezione?')) return;
+  if (!await uiConfirm('Eliminare questa lezione?')) return;
   try {
     await DB.removeLezione(lezioneCtx.anno, lezioneCtx.id);
     closeLezione();
     renderAll();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // ── Import CSV lezioni ────────────────────────────────────────────────
@@ -5926,16 +6930,16 @@ document.getElementById('lez-csv-file').addEventListener('change', async e => {
   try {
     const text = await file.text();
     const list = parseLezioniCSV(text).filter(r => r.data);
-    if (!list.length) { alert('Nessuna lezione trovata nel file.'); return; }
-    if (!confirm(`Importare ${list.length} lezioni?`)) return;
+    if (!list.length) { uiAlert('Nessuna lezione trovata nel file.'); return; }
+    if (!await uiConfirm(`Importare ${list.length} lezioni?`)) return;
     const perAnno = {};
     list.forEach(r => { (perAnno[annoFromData(r.data)] ||= []).push(r); });
     await DB.addLezioniBulk(perAnno);
     closeLezCsv();
     renderAll();
-    alert(`Importate ${list.length} lezioni.`);
+    uiAlert(`Importate ${list.length} lezioni.`);
   } catch (err) {
-    alert('File non valido: ' + err.message);
+    uiAlert('File non valido: ' + err.message);
   }
 });
 
@@ -5959,17 +6963,17 @@ document.getElementById('btn-lezioni-duplica-bulk').addEventListener('click', as
     await DB.addLezioniBulk(perAnno);
     state.lezioniSelected.clear();
     renderAll();
-  } catch (err) { alert('Errore durante la duplicazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante la duplicazione: ' + err.message); }
 });
 document.getElementById('btn-lezioni-elimina-bulk').addEventListener('click', async () => {
   const keys = [...state.lezioniSelected].map(k => k.split('|'));
   if (!keys.length) return;
-  if (!confirm(`Eliminare ${keys.length} lezion${keys.length === 1 ? 'e' : 'i'}? L'azione è irreversibile.`)) return;
+  if (!await uiConfirm(`Eliminare ${keys.length} lezion${keys.length === 1 ? 'e' : 'i'}? L'azione è irreversibile.`)) return;
   try {
     await DB.removeLezioniBulk(keys);
     state.lezioniSelected.clear();
     renderAll();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // ── Vista Compiti (aggrega i compiti assegnati nelle lezioni) ────────
@@ -5992,6 +6996,15 @@ function updateCompitiBulkBar() {
   document.getElementById('compiti-sel-count').textContent = `${n} compit${n === 1 ? 'o' : 'i'} selezionat${n === 1 ? 'o' : 'i'}`;
 }
 
+// Fasce di scadenza, nell'ordine in cui servono: prima cosa c'è adesso, in
+// fondo quello che è già passato
+const COMPITI_FASCE = ['Scadono oggi', 'Prossimi 7 giorni', 'Più avanti', 'Senza scadenza', 'Già scaduti'];
+function compitoFascia(l, oggi) {
+  if (!l.scadenza) return COMPITI_FASCE[3];
+  if (l.scadenza < oggi) return COMPITI_FASCE[4];
+  if (l.scadenza === oggi) return COMPITI_FASCE[0];
+  return l.scadenza <= toISO(addDays(new Date(oggi + 'T00:00:00'), 7)) ? COMPITI_FASCE[1] : COMPITI_FASCE[2];
+}
 function renderCompiti() {
   const rows = compitiRowsSorted();
   const wrap = document.getElementById('compiti-wrap');
@@ -6021,11 +7034,12 @@ function renderCompiti() {
   const materieList = materieNamesLezioni();
   syncRaggruppaBtn('compiti');
   const compitoRowHtml = ({ anno, l }) => {
-    const scadCls = !l.scadenza ? '' : l.scadenza < oggi ? 'g-bad' : l.scadenza === oggi ? 'g-mid' : 'g-good';
+    // Divisi per scadenza, lo dice già il titolo del gruppo: il segno serve
+    // quando sono raggruppati per classe
+    const scadCls = !l.scadenza ? '' : l.scadenza < oggi ? (state.raggruppa.compiti ? 'g-bad' : '') : l.scadenza === oggi ? 'g-mid' : 'g-good';
     const key = anno + '|' + l.id;
     return `
         <tr class="row-selectable ${state.compitiSelected.has(key) ? 'selected' : ''}" data-anno="${escHtml(anno)}" data-id="${l.id}" data-key="${escHtml(key)}">
-          <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
           <td><input type="date" class="vf-input lez-field ${scadCls}" data-f="scadenza" value="${escHtml(l.scadenza || '')}"/></td>
           <td><input class="vf-input lez-field" data-f="classe" list="compiti-elenco-classi" value="${escHtml(l.classe || '')}"/></td>
           <td><input class="vf-input lez-field" data-f="materia" list="compiti-elenco-materie" value="${escHtml(l.materia || '')}"/></td>
@@ -6034,7 +7048,6 @@ function renderCompiti() {
         </tr>`;
   };
   const compitiThead = `
-      <th></th>
       <th class="sortable" data-sort="scadenza">Scadenza${sortIcon('compiti', 'scadenza')}</th>
       <th class="sortable" data-sort="classe">Classe${sortIcon('compiti', 'classe')}</th>
       <th class="sortable" data-sort="materia">Materia${sortIcon('compiti', 'materia')}</th>
@@ -6042,19 +7055,16 @@ function renderCompiti() {
       <th class="col-hide-m sortable" data-sort="data">Assegnati il${sortIcon('compiti', 'data')}</th>`;
   const datalistsHtml = `<datalist id="compiti-elenco-classi">${classiList.map(c => `<option value="${escHtml(c)}">`).join('')}</datalist>
        <datalist id="compiti-elenco-materie">${materieList.map(m => `<option value="${escHtml(m)}">`).join('')}</datalist>`;
-  let activeContainer;
+  panel.classList.add('hidden');
+  wrap.innerHTML = datalistsHtml;
+  groupsWrap.classList.remove('hidden');
   if (state.raggruppa.compiti) {
-    panel.classList.add('hidden');
-    wrap.innerHTML = datalistsHtml;
-    groupsWrap.classList.remove('hidden');
     groupsWrap.innerHTML = groupedTablePanels(rows, r => r.l.classe, compitiThead, compitoRowHtml, 'compiti-elenco-table');
-    activeContainer = groupsWrap;
   } else {
-    panel.classList.remove('hidden');
-    groupsWrap.classList.add('hidden'); groupsWrap.innerHTML = '';
-    wrap.innerHTML = `<table class="voti-table compiti-elenco-table"><thead><tr>${compitiThead}</tr></thead><tbody>${rows.map(compitoRowHtml).join('')}</tbody></table>` + datalistsHtml;
-    activeContainer = wrap;
+    groupsWrap.innerHTML = groupedTablePanels(rows, r => compitoFascia(r.l, oggi), compitiThead, compitoRowHtml, 'compiti-elenco-table',
+      { compareFn: (a, b) => COMPITI_FASCE.indexOf(a) - COMPITI_FASCE.indexOf(b), pageKeyPrefix: 'compiti' });
   }
+  const activeContainer = groupsWrap;
 
   activeContainer.querySelectorAll('.lez-field').forEach(inp => inp.addEventListener('change', () => {
     const { anno, id } = inp.closest('tr').dataset;
@@ -6080,12 +7090,12 @@ function renderCompiti() {
 document.getElementById('btn-compiti-rimuovi-bulk').addEventListener('click', async () => {
   const keys = [...state.compitiSelected].map(k => k.split('|'));
   if (!keys.length) return;
-  if (!confirm(`Rimuovere i compiti da ${keys.length} lezion${keys.length === 1 ? 'e' : 'i'}? Le lezioni restano, solo compiti/scadenza vengono cancellati.`)) return;
+  if (!await uiConfirm(`Rimuovere i compiti da ${keys.length} lezion${keys.length === 1 ? 'e' : 'i'}? Le lezioni restano, solo compiti/scadenza vengono cancellati.`)) return;
   try {
     await DB.clearCompitiBulk(keys);
     state.compitiSelected.clear();
     renderAll();
-  } catch (err) { alert('Errore durante la rimozione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante la rimozione: ' + err.message); }
 });
 document.getElementById('btn-compiti-select-all').addEventListener('click', () => {
   const keys = compitiRowsSorted().map(({ anno, l }) => anno + '|' + l.id);
@@ -6103,10 +7113,6 @@ document.getElementById('btn-add-compito').addEventListener('click', () => openL
 // principio della drag handle "solo affordance" usata altrove nel sito).
 function todoRows() { return DB.getTodos(); }
 function todoStatoLabel(stato) { return TODO_STATI.find(s => s.key === stato)?.label || stato; }
-// Colore per stato, stile Notion: grigio (da iniziare) → blu (in corso) → verde (fatto)
-function todoStatoColor(stato) {
-  return stato === 'in_corso' ? 'var(--accent-blue)' : stato === 'fatto' ? 'var(--accent-green)' : 'var(--text-hint)';
-}
 // Colore in base all'urgenza della scadenza, come i compiti — ma non se
 // il to-do è già "fatto": non ha più senso segnalarlo come in ritardo
 function todoScadCls(t) {
@@ -6124,9 +7130,8 @@ function updateTodoBulkBar() {
 function todoRowHtml(t) {
   const scadCls = todoScadCls(t);
   return `<tr class="row-selectable ${state.todoSelected.has(t.id) ? 'selected' : ''}" data-id="${t.id}">
-      <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
       <td>${escHtml(t.titolo)}</td>
-      <td><span class="todo-pill" style="--todo-color:${todoStatoColor(t.stato)}">${escHtml(todoStatoLabel(t.stato))}</span></td>
+      <td><span class="todo-pill">${mkHtml('todo-' + t.stato)}${escHtml(todoStatoLabel(t.stato))}</span></td>
       <td class="vt-mono ${scadCls}">${t.scadenza ? fmtData(t.scadenza) : '—'}</td>
     </tr>`;
 }
@@ -6145,7 +7150,6 @@ function renderTodoElenco(unsortedList) {
   });
   wrap.innerHTML = `<table class="voti-table">
     <thead><tr>
-      <th></th>
       <th class="sortable" data-sort="titolo">Titolo${sortIcon('todo', 'titolo')}</th>
       <th class="sortable" data-sort="stato">Stato${sortIcon('todo', 'stato')}</th>
       <th class="sortable" data-sort="scadenza">Scadenza${sortIcon('todo', 'scadenza')}</th>
@@ -6175,12 +7179,12 @@ document.getElementById('btn-todo-select-all').addEventListener('click', () => {
 document.getElementById('btn-todo-elimina-bulk').addEventListener('click', async () => {
   const ids = [...state.todoSelected];
   if (!ids.length) return;
-  if (!confirm(`Eliminare ${ids.length} to-do?`)) return;
+  if (!await uiConfirm(`Eliminare ${ids.length} to-do?`)) return;
   try {
     await DB.saveTodos(DB.getTodos().filter(t => !ids.includes(t.id)));
     state.todoSelected.clear();
     renderAll();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 function todoCardHtml(t) {
@@ -6191,10 +7195,10 @@ function todoCardHtml(t) {
       ${t.descrizione ? `<div class="todo-card-desc">${escHtml(t.descrizione)}</div>` : ''}
       ${t.scadenza ? `<div class="todo-card-scad ${scadCls}">${fmtData(t.scadenza)}</div>` : ''}
       <div class="todo-card-actions">
-        <button class="pager-arrow" data-todo-prev="${t.id}" ${idx <= 0 ? 'disabled' : ''} title="Sposta indietro">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        <button class="pager-arrow has-label" data-todo-prev="${t.id}" ${idx <= 0 ? 'disabled' : ''} title="Sposta indietro">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>${escHtml(TODO_STATI[idx - 1]?.label || '')}
         </button>
-        <button class="pager-arrow" data-todo-next="${t.id}" ${idx >= TODO_STATI.length - 1 ? 'disabled' : ''} title="Sposta avanti">
+        <button class="pager-arrow has-label" data-todo-next="${t.id}" ${idx >= TODO_STATI.length - 1 ? 'disabled' : ''} title="Sposta avanti">${escHtml(TODO_STATI[idx + 1]?.label || '')}
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
         </button>
       </div>
@@ -6207,7 +7211,7 @@ async function setTodoStato(id, statoKey) {
   if (!t || t.stato === statoKey) return;
   t.stato = statoKey;
   try { await DB.saveTodos(list); renderAll(); }
-  catch (err) { alert('Errore durante l\'aggiornamento: ' + err.message); }
+  catch (err) { uiAlert('Errore durante l\'aggiornamento: ' + err.message); }
 }
 function moveTodoStato(id, delta) {
   const t = DB.getTodos().find(x => x.id === id);
@@ -6220,9 +7224,8 @@ function renderTodoKanban(list) {
   const grid = document.getElementById('todo-kanban-grid');
   grid.innerHTML = TODO_STATI.map(s => {
     const items = list.filter(t => t.stato === s.key);
-    const color = todoStatoColor(s.key);
-    return `<div class="todo-col" style="--todo-color:${color}">
-      <div class="todo-col-head"><span class="todo-col-dot"></span><span class="todo-col-title">${escHtml(s.label)}</span><span class="stat-sub">${items.length}</span></div>
+    return `<div class="todo-col">
+      <div class="todo-col-head">${mkHtml('todo-' + s.key)}<span class="todo-col-title">${escHtml(s.label)}</span><span class="stat-sub">${items.length}</span></div>
       <div class="todo-col-body" data-stato="${s.key}">${items.map(todoCardHtml).join('') || '<p class="stat-sub" style="padding:8px 0">Nessun to-do</p>'}</div>
     </div>`;
   }).join('');
@@ -6309,7 +7312,7 @@ document.getElementById('todo-close').addEventListener('click', closeTodoModal);
 document.getElementById('todo-cancel').addEventListener('click', closeTodoModal);
 onSave('todo-save', async () => {
   const titolo = document.getElementById('td-titolo').value.trim();
-  if (!titolo) { alert('Il titolo è obbligatorio.'); return; }
+  if (!titolo) { uiAlert('Il titolo è obbligatorio.'); return; }
   const attrs = {
     titolo,
     descrizione: document.getElementById('td-descrizione').value.trim(),
@@ -6327,16 +7330,177 @@ onSave('todo-save', async () => {
     await DB.saveTodos(list);
     closeTodoModal();
     renderAll();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 document.getElementById('todo-delete').addEventListener('click', async () => {
   if (!todoCtx) return;
-  if (!confirm('Eliminare questo to-do?')) return;
+  if (!await uiConfirm('Eliminare questo to-do?')) return;
   try {
     await DB.saveTodos(DB.getTodos().filter(x => x.id !== todoCtx));
     closeTodoModal();
     renderAll();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
+});
+
+// ── Vacanze: periodi (da giorno a giorno, estremi inclusi) in cui la
+//    scuola è chiusa. Nei calendari quei giorni sono grigi e la generazione
+//    delle lezioni dall'orario li salta. ─────────────────────────────────
+// Periodo di chiusura che contiene la data, o null
+function vacanzaDi(iso) {
+  if (!iso) return null;
+  return DB.getVacanze().find(v => v.da <= iso && iso <= (v.a || v.da)) || null;
+}
+// Giorni di calendario fra due date ISO, estremi inclusi
+function giorniTra(da, a) {
+  return Math.round((new Date((a || da) + 'T00:00:00') - new Date(da + 'T00:00:00')) / 86400000) + 1;
+}
+// Nei mesi: banda che continua nel giorno dopo, nome solo all'inizio della
+// chiusura o della settimana (nelle altre caselle è nel titolo)
+function vacBandHtml(vac, d, numCols) {
+  if (!vac) return '';
+  const iso = toISO(d), col = (d.getDay() + 6) % 7;
+  const fine = iso === (vac.a || vac.da) || col === numCols - 1;
+  const nome = iso === vac.da || col === 0;
+  return `<span class="vac-band ${fine ? 'is-end' : ''}"></span>${nome ? `<span class="vac-label">${escHtml(vacanzaLabel(vac))}</span>` : `<span class="sr-only">${escHtml(vacanzaLabel(vac))}</span>`}`;
+}
+function vacanzaLabel(v) { return v.descrizione || 'Scuola chiusa'; }
+// Da settembre ad agosto: ogni chiusura è una barra larga quanto dura
+function renderVacanzeStrip(list) {
+  const el = document.getElementById('vacanze-strip');
+  const anno = state.year !== 'all' ? state.year : DB.currentAnno();
+  const y0 = parseInt(anno, 10);
+  el.classList.toggle('hidden', !list.length || !y0);
+  if (!list.length || !y0) { el.innerHTML = ''; return; }
+  const day = iso => Math.round((new Date(iso + 'T12:00:00') - new Date(`${y0}-09-01T12:00:00`)) / 864e5);
+  const tot = day(`${y0 + 1}-09-01`);
+  const pct = n => `${(n / tot * 100).toFixed(3)}%`;
+  const mesi = [...Array(12)].map((_, i) => { const d = new Date(y0, 8 + i, 1); return { da: day(toISO(d)), nome: d.toLocaleDateString('it-IT', { month: 'short' }) }; });
+  const oggi = day(todayISO());
+  el.innerHTML = `<div class="ys-track">
+      ${mesi.map(m => `<i class="ys-month" style="left:${pct(m.da)}"></i>`).join('')}
+      ${list.map(v => {
+        const a = Math.max(0, day(v.da)), b = Math.min(tot, day(v.a || v.da) + 1);
+        return b > a ? `<span class="ys-vac" style="left:${pct(a)};width:${pct(b - a)}" title="${escHtml([v.descrizione, `${fmtData(v.da)} – ${fmtData(v.a || v.da)}`].filter(Boolean).join(' · '))}"></span>` : '';
+      }).join('')}
+      ${oggi >= 0 && oggi < tot ? `<span class="ys-today" style="left:${pct(oggi)}"><span>oggi</span></span>` : ''}
+    </div>
+    <div class="ys-labels" aria-hidden="true">${mesi.map(m => `<span style="left:${pct(m.da)}">${escHtml(m.nome)}</span>`).join('')}</div>`;
+}
+function renderVacanze() {
+  const list = DB.getVacanze().slice().sort((x, y) => x.da.localeCompare(y.da));
+  document.getElementById('vacanze-count').textContent = `${list.length} period${list.length === 1 ? 'o' : 'i'}`;
+  document.getElementById('vacanze-empty').classList.toggle('hidden', !!list.length);
+  const ids = new Set(list.map(v => v.id));
+  [...state.vacanzeSelected].forEach(id => { if (!ids.has(id)) state.vacanzeSelected.delete(id); });
+  updateVacanzeBulkBar();
+  const wrap = document.getElementById('vacanze-wrap');
+  wrap.closest('.table-panel').classList.toggle('hidden', !list.length);
+  renderVacanzeStrip(list);
+  if (!list.length) { wrap.innerHTML = ''; return; }
+  const oggi = todayISO();
+  wrap.innerHTML = `<table class="voti-table">
+    <thead><tr><th>Dal</th><th>Al</th><th>Giorni</th><th>Descrizione</th></tr></thead>
+    <tbody>${list.map(v => {
+      const n = giorniTra(v.da, v.a);
+      const passata = (v.a || v.da) < oggi;
+      return `<tr class="row-selectable ${state.vacanzeSelected.has(v.id) ? 'selected' : ''}" data-id="${v.id}">
+        <td class="vt-mono">${fmtData(v.da)}</td>
+        <td class="vt-mono">${fmtData(v.a || v.da)}</td>
+        <td class="vt-mono">${n}</td>
+        <td>${escHtml(v.descrizione || '—')}${passata ? ' <span class="tipo-badge">passata</span>' : ''}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+  wrap.querySelectorAll('tbody tr').forEach(row => row.addEventListener('click', () => {
+    const id = row.dataset.id;
+    if (state.vacanzeSelected.has(id)) state.vacanzeSelected.delete(id);
+    else state.vacanzeSelected.add(id);
+    row.classList.toggle('selected');
+    updateVacanzeBulkBar();
+  }));
+}
+function updateVacanzeBulkBar() {
+  const bar = document.getElementById('vacanze-bulk-bar');
+  const n = state.vacanzeSelected.size;
+  bar.classList.toggle('hidden', n === 0);
+  syncBulkEdit(bar, n);
+  document.getElementById('vacanze-sel-count').textContent = `${n} period${n === 1 ? 'o' : 'i'} selezionat${n === 1 ? 'o' : 'i'}`;
+  const all = DB.getVacanze().map(v => v.id);
+  const allSel = all.length > 0 && all.every(id => state.vacanzeSelected.has(id));
+  const selAllBtn = document.getElementById('btn-vacanze-select-all');
+  selAllBtn.classList.toggle('active', allSel);
+  selAllBtn.title = allSel ? 'Deseleziona tutto' : 'Seleziona tutto';
+}
+document.getElementById('btn-vacanze-select-all').addEventListener('click', () => {
+  const all = DB.getVacanze().map(v => v.id);
+  const allSel = all.length > 0 && all.every(id => state.vacanzeSelected.has(id));
+  if (allSel) all.forEach(id => state.vacanzeSelected.delete(id));
+  else all.forEach(id => state.vacanzeSelected.add(id));
+  renderVacanze();
+});
+document.getElementById('btn-vacanze-elimina-bulk').addEventListener('click', async () => {
+  const ids = [...state.vacanzeSelected];
+  if (!ids.length) return;
+  if (!await uiConfirm(`Eliminare ${ids.length === 1 ? 'il periodo selezionato' : ids.length + ' periodi'}?`)) return;
+  try {
+    await DB.saveVacanze(DB.getVacanze().filter(v => !ids.includes(v.id)));
+    state.vacanzeSelected.clear();
+    renderAll();
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
+});
+onBulkEdit('vacanze', () => state.vacanzeSelected, id => openVacanzaModal(DB.getVacanze().find(v => v.id === id)));
+
+let vacanzaCtx = null; // id del periodo in modifica, null se nuovo
+function openVacanzaModal(v) {
+  vacanzaCtx = v ? v.id : null;
+  document.getElementById('vacanza-title').textContent = v ? 'Modifica vacanza' : 'Nuova vacanza';
+  document.getElementById('vacanza-body').innerHTML = `
+    <label class="vf-label">Descrizione<input class="vf-input" id="vc-descrizione" placeholder="es. Vacanze di Natale" value="${escHtml(v?.descrizione || '')}"/></label>
+    <div class="vf-row">
+      <label class="vf-label">Dal<input type="date" class="vf-input" id="vc-da" value="${escHtml(v?.da || '')}"/></label>
+      <label class="vf-label">Al<input type="date" class="vf-input" id="vc-a" value="${escHtml(v?.a || '')}"/></label>
+    </div>
+    <p class="stat-sub">Estremi inclusi. Per un solo giorno di chiusura lascia vuoto "Al".</p>`;
+  // "Al" non può precedere "Dal": se si sceglie un "Dal" successivo, lo si allinea
+  const daEl = document.getElementById('vc-da'), aEl = document.getElementById('vc-a');
+  daEl.addEventListener('change', () => { if (aEl.value && aEl.value < daEl.value) aEl.value = daEl.value; aEl.min = daEl.value; });
+  aEl.min = daEl.value;
+  document.getElementById('vacanza-overlay').classList.remove('hidden');
+}
+function closeVacanzaModal() { document.getElementById('vacanza-overlay').classList.add('hidden'); vacanzaCtx = null; }
+document.getElementById('btn-add-vacanza').addEventListener('click', () => openVacanzaModal(null));
+document.getElementById('vacanza-close').addEventListener('click', closeVacanzaModal);
+document.getElementById('vacanza-cancel').addEventListener('click', closeVacanzaModal);
+onSave('vacanza-save', async () => {
+  const descrizione = document.getElementById('vc-descrizione').value.trim();
+  const da = document.getElementById('vc-da').value;
+  const a = document.getElementById('vc-a').value || da;
+  if (!da) { uiAlert('Il giorno di inizio ("Dal") è obbligatorio.'); return; }
+  if (a < da) { uiAlert('"Al" non può precedere "Dal".'); return; }
+  const list = DB.getVacanze().slice();
+  const altra = list.find(v => v.id !== vacanzaCtx && v.da <= a && da <= (v.a || v.da));
+  if (altra && !await uiConfirm('', { title: 'Il periodo si sovrappone a un altro', message: `Si accavalla con "${vacanzaLabel(altra)}" (${fmtData(altra.da)}–${fmtData(altra.a || altra.da)}).`, okLabel: 'Salva comunque' })) return;
+  try {
+    if (vacanzaCtx) {
+      const v = list.find(x => x.id === vacanzaCtx);
+      if (v) Object.assign(v, { descrizione, da, a });
+    } else {
+      list.push({ id: DB.uid(), descrizione, da, a });
+    }
+    await DB.saveVacanze(list);
+    closeVacanzaModal();
+    renderAll();
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); return; }
+  // Lezioni ancora vuote (senza argomento, compiti né note) già presenti nel
+  // periodo, tipicamente generate dall'orario: si propone di toglierle.
+  // Quelle compilate non si toccano mai.
+  const vuote = [];
+  new Set([annoFromData(da), annoFromData(a)].filter(Boolean)).forEach(anno =>
+    DB.getLezioni(anno).forEach(l => { if (l.data >= da && l.data <= a && !l.argomento && !l.compiti && !l.note) vuote.push([anno, l.id]); }));
+  if (vuote.length && await uiConfirm('', { title: `Eliminare ${vuote.length === 1 ? 'la lezione vuota' : `le ${vuote.length} lezioni vuote`} nel periodo?`, message: 'Sono lezioni senza argomento, compiti né note.', okLabel: 'Elimina', danger: true })) {
+    try { await DB.removeLezioniBulk(vuote); renderAll(); }
+    catch (err) { uiAlert('Errore durante l\'eliminazione delle lezioni: ' + err.message); }
+  }
 });
 
 // ── Vista Orario (griglia settimanale ricorrente del docente, per anno) ──
@@ -6373,6 +7537,7 @@ async function generateLezioniForSlot(anno, config, slot) {
   const dates = datesInRangeForGiorno(da, a, slot.giorno);
   const perAnno = {};
   dates.forEach(iso => {
+    if (vacanzaDi(iso)) return; // scuola chiusa (Vacanze)
     const dAnno = annoFromData(iso);
     const exists = DB.getLezioni(dAnno).some(l => l.data === iso && l.classe === slot.classe && (+l.ora || 0) === slot.ora);
     if (exists) return;
@@ -6446,8 +7611,7 @@ function renderOrario() {
   if (!config) { document.getElementById('orario-info').textContent = ''; return; }
 
   const { slots, periodi, sabato } = config;
-  document.getElementById('orario-info').textContent =
-    `Anno ${anno}${state.year === 'all' ? ' (imposta il filtro Anno in alto per cambiarlo)' : ''} — clicca una cella per modificarla, clicca il numero dell'ora per impostarne la fascia oraria`;
+  document.getElementById('orario-info').textContent = `Anno ${anno}${state.year === 'all' ? ' (imposta il filtro Anno in alto per cambiarlo)' : ''}`;
   document.getElementById('btn-orario-sabato').textContent = sabato === false ? 'Includi il sabato' : 'Elimina il sabato';
   const giorni = sabato === false ? GIORNI_ORARIO.slice(0, 5) : GIORNI_ORARIO;
   const map = {};
@@ -6460,16 +7624,28 @@ function renderOrario() {
       ${[...Array(ORE_MAX)].map((_, i) => {
         const ora = i + 1;
         const p = periodi[ora];
-        return `<tr><td class="vt-mono orario-ora" data-ora="${ora}">${ora}ª${p ? `<div class="oc-time">${escHtml(p.inizio || '?')}–${escHtml(p.fine || '?')}</div>` : ''}</td>${giorni.map((_, gi) => {
+        return `<tr><td class="vt-mono orario-ora" data-ora="${ora}"><span class="ora-mark">${ora}ª</span>${p ? `<div class="oc-time">${escHtml(p.inizio || '?')}–${escHtml(p.fine || '?')}</div>` : ''}</td>${giorni.map((_, gi) => {
           const giorno = gi + 1;
           const sl = map[giorno + '|' + ora];
-          return `<td><div class="orario-cell ${sl ? 'filled' : ''}" data-giorno="${giorno}" data-ora="${ora}" ${sl ? `style="--cls-color:${sl.classe ? colorOfClasse(sl.classe) : colorOfMateria(sl.materia)}"` : ''}>
+          return `<td><div class="orario-cell ${sl ? 'filled' : ''}" data-giorno="${giorno}" data-ora="${ora}" ${sl ? `style="${clsStyle(sl.classe)}"` : ''}>
             ${sl ? `<span class="oc-classe">${escHtml(sl.classe || sl.materia || '—')}</span>${(sl.materia && sl.classe) ? `<span class="oc-materia-txt">${escHtml(sl.materia)}</span>` : ''}` : ''}
           </div></td>`;
         }).join('')}</tr>`;
       }).join('')}
     </tbody>
   </table>`;
+
+  const ore = {};
+  const nomiClassi = new Set(slots.map(sl => sl.classe).filter(Boolean));
+  slots.filter(sl => sl.giorno <= giorni.length).forEach(sl => { const k = sl.classe || sl.materia || '—'; ore[k] = (ore[k] || 0) + 1; });
+  const maxOre = Math.max(1, ...Object.values(ore));
+  const tot = Object.values(ore).reduce((a, b) => a + b, 0);
+  document.getElementById('orario-ore').innerHTML = Object.keys(ore).sort((a, b) => a.localeCompare(b, 'it', { numeric: true })).map(k => `
+    <div class="hours-row">
+      <span class="hours-name">${nomiClassi.has(k) ? classeChipHtml(k) : escHtml(k)}</span>
+      <span class="cmp-bar" aria-hidden="true" style="${nomiClassi.has(k) ? clsStyle(k) : ''}"><span style="width:${ore[k] / maxOre * 100}%"></span></span>
+      <span class="hours-n">${ore[k]}</span>
+    </div>`).join('') + (tot ? `<div class="hours-row hours-tot"><span>Totale</span><span></span><span class="hours-n">${tot}</span></div>` : '<p class="stat-sub">Orario ancora vuoto.</p>');
 
   document.querySelectorAll('#orario-wrap .orario-cell').forEach(cell =>
     cell.addEventListener('click', () => openOrarioCell(anno, config.id, +cell.dataset.giorno, +cell.dataset.ora)));
@@ -6487,7 +7663,7 @@ document.getElementById('btn-orario-sabato').addEventListener('click', async () 
   try {
     await DB.setOrarioConfigSabato(anno, config.id, config.sabato === false);
     renderOrario();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 
 // ── Modale "Nuovo/Modifica orario" (titolo + validità da/a) ──────────
@@ -6516,18 +7692,18 @@ document.getElementById('btn-orario-config-rm').addEventListener('click', async 
   const anno = state.year !== 'all' ? state.year : DB.currentAnno();
   const config = DB.getOrarioConfig(anno, state.orarioConfigId);
   if (!config) return;
-  if (!confirm(`Eliminare l'orario "${config.titolo}"? Tutte le sue celle andranno perse.`)) return;
+  if (!await uiConfirm(`Eliminare l'orario "${config.titolo}"? Tutte le sue celle andranno perse.`)) return;
   try {
     await DB.removeOrarioConfig(anno, config.id);
     state.orarioConfigId = null;
     renderOrario();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 onSave('orario-config-save', async () => {
   if (!orarioConfigModalCtx) return;
   const { anno, id } = orarioConfigModalCtx;
   const titolo = document.getElementById('oc-titolo').value.trim();
-  if (!titolo) { alert('Il titolo è obbligatorio.'); return; }
+  if (!titolo) { uiAlert('Il titolo è obbligatorio.'); return; }
   const dataInizio = document.getElementById('oc-data-da').value;
   const dataFine = document.getElementById('oc-data-a').value;
   let config;
@@ -6541,14 +7717,14 @@ onSave('orario-config-save', async () => {
     }
     closeOrarioConfigModal();
     renderAll();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); return; }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); return; }
   // La validità può essere stata estesa: rigenera (senza duplicare) le
   // lezioni per le celle già compilate nel nuovo periodo — un eventuale
   // errore qui non deve nascondere il salvataggio (già avvenuto) sopra
   try {
     const count = await generateLezioniForConfig(anno, config);
-    if (count) { renderAll(); alert(`Aggiunte ${count} lezioni nel periodo di validità dell'orario.`); }
-  } catch (err) { alert("Orario salvato, ma errore nella generazione delle lezioni: " + err.message); }
+    if (count) { renderAll(); uiAlert(`Aggiunte ${count} lezioni nel periodo di validità dell'orario.`); }
+  } catch (err) { uiAlert("Orario salvato, ma errore nella generazione delle lezioni: " + err.message); }
 });
 
 let orarioSlotCtx = null; // { type: 'cell', anno, configId, giorno, ora } | { type: 'periodo', anno, configId, ora }
@@ -6617,7 +7793,7 @@ onSave('orario-slot-save', async () => {
     }
     closeOrarioSlot();
     renderOrario();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); return; }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); return; }
   // Le lezioni future della cella seguono il cambio; poi la cella genera
   // (senza duplicare) quelle mancanti nel periodo di validità dell'orario —
   // un eventuale errore qui non deve nascondere il salvataggio già avvenuto
@@ -6626,8 +7802,8 @@ onSave('orario-slot-save', async () => {
       const prop = await propagaCellaOrario(anno, configId, oldSlot, newSlot);
       const count = newSlot ? await generateLezioniForSlot(anno, DB.getOrarioConfig(anno, configId), newSlot) : 0;
       const msg = propagaMessaggio(prop, count);
-      if (msg) { renderAll(); showUndoToast(msg, null, 7000); }
-    } catch (err) { alert("Cella salvata, ma errore nell'aggiornamento delle lezioni: " + err.message); }
+      if (msg) { renderAll(); uiAlert(msg); }
+    } catch (err) { uiAlert("Cella salvata, ma errore nell'aggiornamento delle lezioni: " + err.message); }
   }
 });
 document.getElementById('orario-slot-delete').addEventListener('click', async () => {
@@ -6645,12 +7821,12 @@ document.getElementById('orario-slot-delete').addEventListener('click', async ()
       closeOrarioSlot();
       renderOrario();
       const msg = propagaMessaggio(await propagaCellaOrario(anno, configId, oldSlot, null));
-      if (msg) { renderAll(); showUndoToast(msg, null, 7000); }
+      if (msg) { renderAll(); uiAlert(msg); }
       return;
     }
     closeOrarioSlot();
     renderOrario();
-  } catch (err) { alert('Errore durante il salvataggio: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante il salvataggio: ' + err.message); }
 });
 
 // ── Vista Report (export CSV/PDF con filtri) ─────────────────────────
@@ -6709,31 +7885,44 @@ function renderReport() {
   if (!rows.length) { wrap.innerHTML = ''; panel.classList.add('hidden'); empty.classList.remove('hidden'); return; }
   panel.classList.remove('hidden'); empty.classList.add('hidden');
 
+  // A schermo: una riga per alunno e materia, con i voti in ordine di data. Il
+  // CSV e il PDF restano con un voto per riga, come prima.
+  const map = new Map();
+  [...rows].sort((a, b) => a.g.data.localeCompare(b.g.data)).forEach(({ s, g }) => {
+    const classe = classeOf(s, g.anno) || '';
+    const key = [s.id, g.anno, classe, g.materia].join('|');
+    const r = map.get(key) || { s, classe, anno: g.anno, materia: g.materia, voti: [] };
+    r.voti.push(g);
+    map.set(key, r);
+  });
+  let recs = [...map.values()].map(r => ({ ...r, media: avg(r.voti.map(g => g.voto)) }));
+  recs = sortRows('report', recs, {
+    alunno: r => `${r.s.cognome} ${r.s.nome}`, classe: r => r.classe, materia: r => r.materia, media: r => r.media,
+  });
+  const piuAnni = new Set(recs.map(r => r.anno)).size > 1;
   wrap.innerHTML = `
-  <table class="voti-table">
+  <table class="voti-table report-table">
     <thead><tr>
-      <th class="sortable" data-sort="data">Data${sortIcon('report', 'data')}</th>
       <th class="sortable" data-sort="alunno">Alunno${sortIcon('report', 'alunno')}</th>
       <th class="col-hide-m sortable" data-sort="classe">Classe${sortIcon('report', 'classe')}</th>
       <th class="sortable" data-sort="materia">Materia${sortIcon('report', 'materia')}</th>
-      <th class="sortable" data-sort="voto">Voto${sortIcon('report', 'voto')}</th>
-      <th class="col-hide-m sortable" data-sort="tipo">Tipo${sortIcon('report', 'tipo')}</th>
+      <th class="col-hide-m">Voti in ordine di data</th>
+      <th class="sortable" data-sort="media">Media${sortIcon('report', 'media')}</th>
     </tr></thead>
     <tbody>
-      ${rows.map(({ s, g }) => {
-        const classe = classeOf(s, g.anno) || '';
-        return `
+      ${recs.map(r => `
       <tr>
-        <td class="vt-mono">${escHtml(fmtData(g.data))}</td>
-        <td>${escHtml(s.cognome)} ${escHtml(s.nome)}</td>
-        <td class="col-hide-m">${escHtml(classe || '—')}</td>
-        <td>${escHtml(g.materia)}</td>
-        <td class="vt-mono vt-voto ${gradeClass(g.voto)}">${fmt(g.voto)}</td>
-        <td class="col-hide-m"><span class="tipo-badge">${escHtml(g.tipo)}</span></td>
-      </tr>`;
-      }).join('')}
+        <td>${escHtml(r.s.cognome)} ${escHtml(r.s.nome)}</td>
+        <td class="col-hide-m">${classeChipHtml(r.classe) || '—'}${piuAnni ? ` <span class="stat-sub">${escHtml(r.anno)}</span>` : ''}</td>
+        <td>${escHtml(r.materia)}</td>
+        <td class="col-hide-m report-voti">${r.voti.map(g => `<span class="voto ${gradeClass(g.voto)}" title="${escHtml([fmtData(g.data), g.tipo, g.desc].filter(Boolean).join(' · '))}">${fmt(g.voto)}</span>`).join(' ')}</td>
+        <td><span class="voto ${gradeClass(r.media)}">${fmt(r.media)}</span></td>
+      </tr>`).join('')}
     </tbody>
   </table>`;
+  wrap.querySelectorAll('tbody tr').forEach(row => row.addEventListener('click', () => {
+    if (isMobileWidth()) toggleRowExpand(row);
+  }));
   wireSort(wrap, 'report', renderReport);
 }
 
@@ -6799,7 +7988,7 @@ document.getElementById('btn-report-csv').addEventListener('click', () => {
 });
 
 document.getElementById('btn-report-pdf').addEventListener('click', () => {
-  if (!window.jspdf) { alert('Libreria PDF non caricata (ricarica la pagina).'); return; }
+  if (!window.jspdf) { uiAlert('Libreria PDF non caricata (ricarica la pagina).'); return; }
   const rows = reportRowsSorted();
   if (!rows.length) return;
 
@@ -6881,14 +8070,14 @@ function reportOSRowHtml(s, anno, materia) {
   return `<tr>
       <td>${escHtml(s.cognome)} ${escHtml(s.nome)}</td>
       <td>${orali.length ? escHtml(orali.map(g => fmt(g.voto)).join(', ')) : '–'}</td>
-      <td class="vt-mono ${gradeClass(mediaOrali)}">${fmt(mediaOrali)}</td>
+      <td class=""><span class="voto ${gradeClass(mediaOrali)}">${fmt(mediaOrali)}</span></td>
       <td>${scritti.length ? escHtml(scritti.map(g => fmt(g.voto)).join(', ')) : '–'}</td>
-      <td class="vt-mono ${gradeClass(mediaScritti)}">${fmt(mediaScritti)}</td>
-      <td class="vt-mono ${gradeClass(mediaGenerale)}"><strong>${fmt(mediaGenerale)}</strong></td>
+      <td class=""><span class="voto ${gradeClass(mediaScritti)}">${fmt(mediaScritti)}</span></td>
+      <td class="vt-mono vt-voto ${gradeClass(mediaGenerale)}"><strong>${fmt(mediaGenerale)}</strong></td>
     </tr>`;
 }
 document.getElementById('btn-report-os-pdf').addEventListener('click', () => {
-  if (!window.jspdf) { alert('Libreria PDF non caricata (ricarica la pagina).'); return; }
+  if (!window.jspdf) { uiAlert('Libreria PDF non caricata (ricarica la pagina).'); return; }
   const target = reportOSTarget();
   if (target.mode !== 'ready') return;
   const { anno, classe, materia } = target;
@@ -7031,7 +8220,7 @@ function renderReportOre() {
   }
 }
 document.getElementById('btn-report-ore-pdf').addEventListener('click', () => {
-  if (!window.jspdf) { alert('Libreria PDF non caricata (ricarica la pagina).'); return; }
+  if (!window.jspdf) { uiAlert('Libreria PDF non caricata (ricarica la pagina).'); return; }
   const lezRows = lezioniRows().map(({ l }) => l);
   const interazioni = reportOreInterazioniItems();
   if (!lezRows.length && !interazioni.length) return;
@@ -7083,6 +8272,9 @@ function materialeAll() {
 }
 function materialeIsSeed(id) { return MATERIALE_LIST.some(r => r.id === id); }
 
+function materialeVisibili() {
+  return materialeFiltered().filter(r => !state.materialeCat || r.categoria === state.materialeCat);
+}
 function materialeFiltered() {
   const q = state.search;
   const list = materialeAll();
@@ -7092,9 +8284,8 @@ function materialeFiltered() {
 function materialeRowHtml(r) {
   return `
     <tr class="row-selectable ${state.materialeSelected.has(r.id) ? 'selected' : ''}" data-id="${escHtml(r.id)}">
-      <td class="row-drag" title="Seleziona"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="1.6"/><circle cx="8" cy="12" r="1.6"/><circle cx="8" cy="18" r="1.6"/><circle cx="16" cy="6" r="1.6"/><circle cx="16" cy="12" r="1.6"/><circle cx="16" cy="18" r="1.6"/></svg></td>
       <td>${escHtml(r.titolo)}</td>
-      <td><span class="mat-chip" style="--mat-color:${colorOfName(r.categoria)}">${escHtml(r.categoria)}</span></td>
+      <td><span class="mat-chip">${escHtml(r.categoria)}</span></td>
       <td>${r.materia ? escHtml(r.materia) : '—'}</td>
       <td>${r.argomento ? escHtml(r.argomento) : '—'}</td>
       <td class="vt-actions">
@@ -7103,7 +8294,6 @@ function materialeRowHtml(r) {
     </tr>`;
 }
 const MATERIALE_THEAD = `
-    <th></th>
     <th>Titolo</th>
     <th>Categoria</th>
     <th>Materia</th>
@@ -7115,7 +8305,21 @@ const MATERIALE_THEAD = `
 // da un gruppo all'altro) — vedi .materiale-table in style.css.
 function renderMateriale() {
   syncRaggruppaBtn('materiale');
-  const rows = materialeFiltered().slice().sort((a, b) => a.titolo.localeCompare(b.titolo, 'it'));
+  const trovati = materialeFiltered();
+  const perCat = {};
+  trovati.forEach(r => { perCat[r.categoria] = (perCat[r.categoria] || 0) + 1; });
+  if (state.materialeCat && !perCat[state.materialeCat]) state.materialeCat = null;
+  const cats = document.getElementById('materiale-cats');
+  const voce = (cat, nome, n) => `<button type="button" class="cat-item" data-cat="${escHtml(cat)}" aria-pressed="${(state.materialeCat || '') === cat}"><span>${escHtml(nome)}</span><span>${n}</span></button>`;
+  cats.innerHTML = voce('', 'Tutto', trovati.length) +
+    Object.keys(perCat).sort((a, b) => a.localeCompare(b, 'it')).map(c => voce(c, c, perCat[c])).join('');
+  cats.querySelectorAll('.cat-item').forEach(b => b.addEventListener('click', () => {
+    state.materialeCat = b.dataset.cat || null;
+    renderMateriale();
+    [...document.querySelectorAll('#materiale-cats .cat-item')].find(x => x.dataset.cat === (state.materialeCat || ''))?.focus({ preventScroll: true });
+  }));
+  const rows = materialeVisibili()
+    .sort((a, b) => a.titolo.localeCompare(b.titolo, 'it'));
   document.getElementById('materiale-count').textContent = `${rows.length} element${rows.length === 1 ? 'o' : 'i'}`;
 
   const wrap = document.getElementById('materiale-wrap');
@@ -7172,14 +8376,14 @@ function updateMaterialeBulkBar(rows) {
   bar.classList.toggle('hidden', n === 0);
   syncBulkEdit(bar, n);
   document.getElementById('materiale-sel-count').textContent = `${n} element${n === 1 ? 'o' : 'i'} selezionat${n === 1 ? 'o' : 'i'}`;
-  const ids = (rows || materialeFiltered()).map(r => r.id);
+  const ids = (rows || materialeVisibili()).map(r => r.id);
   const allSel = ids.length > 0 && ids.every(id => state.materialeSelected.has(id));
   const selAllBtn = document.getElementById('btn-materiale-select-all');
   selAllBtn.classList.toggle('active', allSel);
   selAllBtn.title = allSel ? 'Deseleziona tutto' : 'Seleziona tutto';
 }
 document.getElementById('btn-materiale-select-all').addEventListener('click', () => {
-  const ids = materialeFiltered().map(r => r.id);
+  const ids = materialeVisibili().map(r => r.id);
   const allSel = ids.length > 0 && ids.every(id => state.materialeSelected.has(id));
   if (allSel) ids.forEach(id => state.materialeSelected.delete(id));
   else ids.forEach(id => state.materialeSelected.add(id));
@@ -7226,7 +8430,7 @@ onSave('materiale-save', async () => {
     argomento: document.getElementById('mt-argomento').value.trim(),
     link: document.getElementById('mt-link').value.trim(),
   };
-  if (!rec.titolo || !rec.link) { alert('Titolo e link sono obbligatori.'); return; }
+  if (!rec.titolo || !rec.link) { uiAlert('Titolo e link sono obbligatori.'); return; }
   const overlay = materialeCloneOverlay();
   if (materialeCtx) {
     if (materialeIsSeed(materialeCtx)) {
@@ -7250,7 +8454,7 @@ document.getElementById('materiale-delete').addEventListener('click', async () =
 async function materialeDelete(id) { return materialeDeleteMany([id]); }
 async function materialeDeleteMany(ids) {
   if (!ids.length) return;
-  if (!confirm(ids.length === 1 ? 'Eliminare questo materiale?' : `Eliminare ${ids.length} elementi del materiale?`)) return;
+  if (!await uiConfirm(ids.length === 1 ? 'Eliminare questo materiale?' : `Eliminare ${ids.length} elementi del materiale?`)) return;
   const overlay = materialeCloneOverlay();
   ids.forEach(id => {
     if (materialeIsSeed(id)) {
@@ -7264,7 +8468,7 @@ async function materialeDeleteMany(ids) {
     await DB.saveMaterialeUser(overlay);
     ids.forEach(id => state.materialeSelected.delete(id));
     renderView();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 }
 
 // ── Scheda alunno (pagina dedicata, non modale, sempre in sidebar) ───
@@ -7327,9 +8531,9 @@ function fillStudentDetail(s) {
   const years = Object.keys(s.anni || {}).sort();
   document.getElementById('modal-title').textContent = `${s.cognome} ${s.nome}`;
   document.getElementById('ad-avatar').textContent = initials(s);
-  document.getElementById('ad-avatar').style.setProperty('--card-accent', colorOf(s));
   setModalClasse(s);
-  document.getElementById('modal-media').textContent = `media ${fmt(studentAvg(s, 'all'))}`;
+  const mediaAlunno = studentAvg(s, 'all');
+  document.getElementById('modal-media').innerHTML = `media <span class="voto ${gradeClass(mediaAlunno)}">${fmt(mediaAlunno)}</span>`;
   setModalProfilo(s);
   renderAdBmSummary(s);
   renderYearTabs(years);
@@ -7343,6 +8547,8 @@ function fillStudentDetail(s) {
 // poche opzioni come sono di solito gli anni scolastici di un alunno)
 function renderYearTabs(years) {
   const wrap = document.getElementById('ad-year-tabs');
+  // Con un solo anno non c'è niente da scegliere (l'anno è accanto alla classe)
+  wrap.classList.toggle('hidden', years.length === 1);
   wrap.innerHTML = years.length
     ? years.map(y => `<button class="year-tab ${y === state.openYear ? 'active' : ''}" data-year="${escHtml(y)}">${escHtml(y)}</button>`).join('')
     : '<span class="stat-sub">Nessun anno registrato</span>';
@@ -7390,7 +8596,7 @@ function renderStudentSummary() {
   });
 
   wrap.innerHTML = `
-  <table class="voti-table">
+  <table class="voti-table sum-table">
     <thead><tr>
       <th class="sortable" data-sort="materia">Materia${sortIcon('summary', 'materia')}</th>
       <th class="sortable" data-sort="media">Media${sortIcon('summary', 'media')}</th>
@@ -7401,7 +8607,7 @@ function renderStudentSummary() {
       ${records.map(r => `
         <tr>
           <td>${escHtml(r.materia)}</td>
-          <td class="vt-mono vt-voto ${gradeClass(r.media)}">${fmt(r.media)}</td>
+          <td class="sum-media"><span class="voto ${gradeClass(r.media)}">${fmt(r.media)}</span><span class="reg-bar" aria-hidden="true"><span class="${r.media < 6 ? 'is-low' : 'is-ok'}" style="width:${r.media * 10}%"></span></span></td>
           <td class="vt-mono">${r.nVoti}</td>
           <td class="col-hide-m vt-mono">${escHtml(fmtData(r.ultimo))}</td>
         </tr>`).join('')}
@@ -7474,13 +8680,13 @@ document.getElementById('btn-ad-grades-elimina-bulk').addEventListener('click', 
   const s = state.students.find(x => x.id === state.openId);
   const ids = [...state.adGradesSelected];
   if (!s || !ids.length) return;
-  if (!confirm(`Eliminare ${ids.length === 1 ? 'il voto selezionato' : ids.length + ' voti'}?`)) return;
+  if (!await uiConfirm(`Eliminare ${ids.length === 1 ? 'il voto selezionato' : ids.length + ' voti'}?`)) return;
   ids.forEach(gid => { const m = adGradeMateria(s, gid); if (m) DB.removeGrade(s, state.openYear, m, gid); });
   try {
     await DB.put(s);
     state.adGradesSelected.clear();
     refreshOpen();
-  } catch (err) { alert('Errore durante l\'eliminazione: ' + err.message); }
+  } catch (err) { uiAlert('Errore durante l\'eliminazione: ' + err.message); }
 });
 
 // "AAAA-MM-GG" → "GG/MM" per le etichette dell'asse
@@ -7489,93 +8695,18 @@ function fmtDateShort(iso) {
   return parts.length === 3 ? `${parts[2]}/${parts[1]}` : (iso || '');
 }
 
-// Andamento per materia nel tempo: un punto per OGNI voto (non una media per
-// anno) — con dati di un solo anno scolastico una media-per-anno darebbe un
-// singolo punto invece di una linea leggibile.
+// Andamento nel tempo: una barra per ogni voto e una linea per materia
 function renderStudentChart() {
   const s = state.students.find(x => x.id === state.openId);
   if (!s) return;
-  const tc = themeColors();
-
-  const materie = new Set();
-  const perMateria = {}; // materia → { data → voto (media se più voti nello stesso giorno) }
-  const allDates = new Set();
-  Object.values(s.anni || {}).forEach(y => {
-    Object.entries(y.materie || {}).forEach(([materia, arr]) => {
-      materie.add(materia);
-      arr.forEach(g => {
-        allDates.add(g.data);
-        const cur = (perMateria[materia] ||= {})[g.data];
-        perMateria[materia][g.data] = cur != null ? (cur + g.voto) / 2 : g.voto;
-      });
-    });
-  });
-  const dates = [...allDates].sort();
-  const cols = ['#5b9bff', '#2ecc71', '#ffb400', '#ff3b3b', '#9b59b6', '#16a085', '#e67e22', '#e84393'];
-
-  const datasets = [...materie].map((m, i) => ({
-    label: m,
-    data: dates.map(d => perMateria[m]?.[d] ?? null),
-    borderColor: cols[i % cols.length], backgroundColor: cols[i % cols.length],
-    tension: 0.3, pointRadius: 3, borderWidth: 2, spanGaps: true,
-  }));
-
-  drawChart('chart-student', {
-    type: 'line',
-    data: { labels: dates.map(fmtDateShort), datasets },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { position: 'bottom', labels: { color: tc.text, boxWidth: 10, font: { size: 10 } } } },
-      scales: {
-        y: { suggestedMin: 0, suggestedMax: 10, ticks: { color: tc.text }, grid: { color: tc.grid } },
-        x: { ticks: { color: tc.text, maxRotation: 60, minRotation: 30 }, grid: { color: tc.grid } },
-      },
-    },
-  });
+  drawCampo('chart-student', 'ad-field-note', gradesOf(s, 'all'), g => [g.materia, g.desc].filter(Boolean).join(', '), true);
 }
 
-// Grafici aggiuntivi nella scheda alunno: media per materia + distribuzione voti
+// Distribuzione dei propri voti (la media per materia è nella tabella accanto)
 function renderStudentExtraCharts() {
   const s = state.students.find(x => x.id === state.openId);
   if (!s) return;
-  const tc = themeColors();
-  const base = {
-    responsive: true, maintainAspectRatio: false,
-    plugins: { legend: { display: false } },
-    scales: {
-      y: { ticks: { color: tc.text }, grid: { color: tc.grid } },
-      x: { ticks: { color: tc.text }, grid: { color: tc.grid } },
-    },
-  };
-  const allGrades = gradesOf(s, 'all');
-
-  // Media per materia (su tutti gli anni)
-  const subjMap = {};
-  allGrades.forEach(g => (subjMap[g.materia] ||= []).push(g.voto));
-  const subjLabels = Object.keys(subjMap).sort();
-  const subjAvgs = subjLabels.map(m => avg(subjMap[m]));
-  drawChart('chart-student-materie', {
-    type: 'bar',
-    data: { labels: subjLabels, datasets: [{
-      data: subjAvgs,
-      backgroundColor: subjAvgs.map(v => v >= 6 ? tc.green : v >= 5 ? tc.amber : tc.red),
-      borderRadius: 6,
-    }] },
-    options: { ...base, scales: { ...base.scales, y: { ...base.scales.y, suggestedMin: 0, suggestedMax: 10 } } },
-  });
-
-  // Distribuzione dei propri voti (1..10)
-  const buckets = Array(11).fill(0);
-  allGrades.forEach(g => { buckets[Math.round(g.voto)]++; });
-  drawChart('chart-student-dist', {
-    type: 'bar',
-    data: { labels: [...Array(10)].map((_, i) => i + 1), datasets: [{
-      data: buckets.slice(1, 11),
-      backgroundColor: [...Array(10)].map((_, i) => (i + 1) >= 6 ? tc.green : (i + 1) >= 5 ? tc.amber : tc.red),
-      borderRadius: 5,
-    }] },
-    options: base,
-  });
+  drawDistribuzione('chart-student-dist', gradesOf(s, 'all').map(g => g.voto));
 }
 
 async function refreshOpen() {
@@ -7595,6 +8726,7 @@ document.getElementById('ad-back').addEventListener('click', backFromStudent);
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
+  if (chiudiPannelloColore()) return; // prima il riquadro, poi la modale
   if (!document.getElementById('csv-overlay').classList.contains('hidden')) closeCsv();
   else if (!document.getElementById('form-overlay').classList.contains('hidden')) closeForm();
   else if (!promoOverlay.classList.contains('hidden')) closePromo();
@@ -7604,13 +8736,14 @@ document.addEventListener('keydown', e => {
   else if (!document.getElementById('orario-slot-overlay').classList.contains('hidden')) closeOrarioSlot();
   else if (!lezCsvOverlay.classList.contains('hidden')) closeLezCsv();
   else if (!document.getElementById('ricevimento-overlay').classList.contains('hidden')) closeRicevimento();
+  else if (!document.getElementById('vacanza-overlay').classList.contains('hidden')) closeVacanzaModal();
   else if (state.view === 'alunno-detail') backFromStudent();
 });
 
 document.getElementById('btn-del-student').addEventListener('click', async () => {
   const s = state.students.find(x => x.id === state.openId);
   if (!s) return;
-  if (!confirm(`Eliminare ${s.cognome} ${s.nome} e tutti i suoi voti? L'azione è irreversibile.`)) return;
+  if (!await uiConfirm(`Eliminare ${s.cognome} ${s.nome} e tutti i suoi voti? L'azione è irreversibile.`)) return;
   await DB.remove(s.id);
   state.students = state.students.filter(x => x.id !== s.id);
   backFromStudent();
@@ -7647,6 +8780,107 @@ function cmSyncAddStudentDatalist() {
   document.getElementById('cm-add-student-list').innerHTML = candidates.map(s => `<option value="${escHtml(s.cognome)} ${escHtml(s.nome)}">`).join('');
 }
 
+// Colore della classe: un rettangolo con quello attuale. Un clic apre il
+// riquadro con i colori dell'app, "Automatico" e il codice hex. Il valore da
+// salvare è in #cm-colore ('' = automatico).
+function coloreClasseFormHtml(colore) {
+  const scelto = COLORE_VALIDO.test(colore || '') ? colore.toLowerCase() : '';
+  return `
+    <div class="col-field">
+      <span>Colore</span>
+      <button type="button" class="col-btn" id="cm-colore-btn" aria-expanded="false" aria-controls="cm-colore-panel"></button>
+      <input type="hidden" id="cm-colore" value="${scelto}"/>
+      <div class="col-panel hidden" id="cm-colore-panel" role="group" aria-label="Scegli il colore">
+        <div class="col-grid">
+          ${CLASS_COLORS.map((hex, i) => `<button type="button" class="col-opt" data-hex="${hex}" style="background-color:${hex}" title="${CLASS_COLOR_NAMES[i]}" aria-label="${CLASS_COLOR_NAMES[i]}" aria-pressed="false"></button>`).join('')}
+        </div>
+        <button type="button" class="btn-ghost" data-hex="" aria-pressed="false">Automatico</button>
+        <div class="col-hex">
+          <label class="vf-label">Codice hex
+            <input class="vf-input" id="cm-colore-hex" spellcheck="false" autocomplete="off" aria-describedby="cm-colore-msg"/>
+          </label>
+          <input type="color" class="col-pick" id="cm-colore-pick" aria-label="Altre tinte" title="Altre tinte"/>
+        </div>
+        <p class="ev-hint" id="cm-colore-msg" role="status"></p>
+      </div>
+    </div>`;
+}
+// "#F5C40D", "f5c40d" e "fc0" valgono tutti; '' se non è un colore
+function leggiHex(testo) {
+  let h = testo.trim().replace(/^#/, '').toLowerCase();
+  if (/^[0-9a-f]{3}$/.test(h)) h = [...h].map(c => c + c).join('');
+  return COLORE_VALIDO.test('#' + h) ? '#' + h : '';
+}
+function apriPannelloColore() {
+  document.getElementById('cm-colore-panel').classList.remove('hidden');
+  document.getElementById('cm-colore-btn').setAttribute('aria-expanded', 'true');
+}
+// true se era aperto
+function chiudiPannelloColore(fuoco = true) {
+  const panel = document.getElementById('cm-colore-panel');
+  if (!panel?.offsetParent) return false;
+  const btn = document.getElementById('cm-colore-btn');
+  panel.classList.add('hidden');
+  btn.setAttribute('aria-expanded', 'false');
+  if (fuoco) btn.focus();
+  return true;
+}
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest?.('.col-field')) chiudiPannelloColore(false);
+});
+function wireColoreClasseForm(anno, classe) {
+  const campo = document.getElementById('cm-colore'), btn = document.getElementById('cm-colore-btn');
+  const panel = document.getElementById('cm-colore-panel'), hexInp = document.getElementById('cm-colore-hex');
+  const pick = document.getElementById('cm-colore-pick'), msg = document.getElementById('cm-colore-msg');
+  const nome = nomeClasseNorm(classe);
+  const altre = allClasses(state.students, anno, 'all').filter(c => nomeClasseNorm(c) !== nome);
+  const colori = valore => {
+    const map = calcolaColoriClassi(anno, { [nome]: valore });
+    return c => map.get(nomeClasseNorm(c)) ?? CLASS_COLORS[classeColorePreferito(nomeClasseNorm(c))];
+  };
+  const prima = colori(campo.value);
+  const applica = (valore, scriviHex = true) => {
+    const dopo = colori(valore), hex = dopo(classe), i = CLASS_COLORS.indexOf(hex);
+    campo.value = valore;
+    btn.style.backgroundColor = hex;
+    btn.title = `${valore ? '' : 'Automatico: '}${i >= 0 ? CLASS_COLOR_NAMES[i] : hex}`;
+    btn.setAttribute('aria-label', `Colore ${btn.title}. Cambia`);
+    pick.value = hex;
+    if (scriviHex) hexInp.value = hex;
+    hexInp.removeAttribute('aria-invalid');
+    panel.querySelectorAll('[data-hex]').forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.hex === valore));
+      if (!b.dataset.hex) b.classList.toggle('active', !valore);
+    });
+    // Chi resta con lo stesso colore, e chi (automatico) ne prende un altro
+    const uguali = altre.filter(c => dopo(c) === hex), spostate = altre.filter(c => prima(c) === hex && dopo(c) !== hex);
+    msg.textContent = uguali.length ? `Lo usa già ${uguali.join(', ')}.`
+      : spostate.length ? `${spostate.join(', ')} ${spostate.length > 1 ? 'prenderanno' : 'prenderà'} un altro colore.` : '';
+  };
+  applica(campo.value);
+  btn.addEventListener('click', () => { if (!chiudiPannelloColore()) apriPannelloColore(); });
+  panel.addEventListener('click', e => {
+    const b = e.target.closest('[data-hex]');
+    if (b) applica(b.dataset.hex);
+  });
+  pick.addEventListener('input', () => applica(pick.value));
+  hexInp.addEventListener('input', () => {
+    const hex = leggiHex(hexInp.value);
+    if (hex) { applica(hex, false); return; }
+    hexInp.setAttribute('aria-invalid', 'true');
+    msg.textContent = 'Servono 6 cifre da 0 a 9 o lettere da A a F, per esempio #f5c40d.';
+  });
+  hexInp.addEventListener('change', () => { const hex = leggiHex(hexInp.value); if (hex) hexInp.value = hex; });
+  // Qui Invio non salva il modulo: su un pulsante lo preme, nel codice chiude il riquadro
+  btn.parentElement.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.stopPropagation();
+    if (e.target !== hexInp) return;
+    e.preventDefault();
+    const hex = leggiHex(hexInp.value);
+    if (hex) { hexInp.value = hex; chiudiPannelloColore(); }
+  });
+}
 function openForm(mode, ctx) {
   formMode = mode;
   formCtx = ctx || null;
@@ -7654,6 +8888,8 @@ function openForm(mode, ctx) {
   const title = document.getElementById('form-title');
   const s = state.students.find(x => x.id === state.openId);
   document.getElementById('form-box').classList.add('modal-box-sm');
+  document.getElementById('form-box').classList.remove('modal-box-wide');
+  body.dataset.mode = mode;
 
   if (mode === 'grade') {
     // Modifica di un voto esistente: formCtx.editing = {sid, anno, materia, gradeId}
@@ -7741,6 +8977,7 @@ function openForm(mode, ctx) {
   } else if (mode === 'grade-class') {
     title.textContent = 'Voto classe';
     document.getElementById('form-box').classList.remove('modal-box-sm');
+    document.getElementById('form-box').classList.add('modal-box-wide');
     const defAnno = state.year !== 'all' ? state.year : DB.currentAnno();
     const yearOpts = [...new Set([...allYears(), DB.currentAnno()])].sort();
     const subs = new Set();
@@ -7819,7 +9056,12 @@ function openForm(mode, ctx) {
         ${opts.map(o => `<option value="${escHtml(o)}" ${meta.indirizzo === o ? 'selected' : ''}>${escHtml(o)}</option>`).join('')}
       </optgroup>`).join('');
 
+    document.getElementById('form-box').classList.add('modal-box-wide');
     body.innerHTML = `
+      <div class="form-cols">
+      <div class="form-col">
+      ${coloreClasseFormHtml(meta.colore)}
+      <div class="vf-row">
       <label class="vf-label">Istituto (scuola)
         <input class="vf-input" id="cm-istituto" list="cm-istituti-list" value="${escHtml(meta.istituto)}" placeholder="es. Liceo Scientifico N. Rosa (LI02)"/>
         <datalist id="cm-istituti-list">${istituti.map(i => `<option value="${escHtml(i)}">`).join('')}</datalist>
@@ -7827,9 +9069,11 @@ function openForm(mode, ctx) {
       <label class="vf-label">Indirizzo di studio
         <select class="vf-input" id="cm-indirizzo">
           <option value="" ${!meta.indirizzo ? 'selected' : ''}>— non indicato —</option>
+          ${meta.indirizzo && !Object.values(INDIRIZZI_MINISTERIALI).flat().includes(meta.indirizzo) ? `<option value="${escHtml(meta.indirizzo)}" selected>${escHtml(meta.indirizzo)}</option>` : ''}
           ${indirizzoOptgroups}
         </select>
       </label>
+      </div>
       <label class="vf-label">Materie insegnate
         <div class="mc-list" id="mc-list">
           ${names.length ? names.map(m => `
@@ -7847,6 +9091,8 @@ function openForm(mode, ctx) {
           <button class="btn-ghost" type="button" id="mc-add-btn">Aggiungi</button>
         </label>
       </div>
+      </div>
+      <div class="form-col">
       <label class="vf-label">Alunni della classe
         <div class="mc-list" id="cm-roster-list">
           ${cmRosterOf(formCtx.anno, formCtx.classe).map(s => cmRosterRowHtml(s)).join('') || '<p class="stat-sub">Nessun alunno in questa classe.</p>'}
@@ -7860,7 +9106,10 @@ function openForm(mode, ctx) {
         <label class="vf-label" style="justify-content:flex-end">
           <button class="btn-ghost" type="button" id="cm-add-student-btn">Aggiungi</button>
         </label>
+      </div>
+      </div>
       </div>`;
+    wireColoreClasseForm(formCtx.anno, formCtx.classe);
 
     function addMateria() {
       const inp = document.getElementById('mc-new');
@@ -7904,7 +9153,7 @@ function openForm(mode, ctx) {
       if (!q) return;
       const inRoster = new Set([...rosterList.querySelectorAll('.gc-row')].map(r => r.dataset.sid));
       const match = state.students.find(s => !inRoster.has(s.id) && `${s.cognome} ${s.nome}`.trim().toLowerCase() === q);
-      if (!match) { alert('Alunno non trovato: scegli un nome dai suggerimenti.'); return; }
+      if (!match) { uiAlert('Alunno non trovato: scegli un nome dai suggerimenti.'); return; }
       const empty = rosterList.querySelector('.stat-sub'); if (empty) empty.remove();
       rosterList.insertAdjacentHTML('beforeend', cmRosterRowHtml(match));
       inp.value = '';
@@ -8014,10 +9263,10 @@ async function saveFormImpl() {
       const editing = formCtx && formCtx.editing;
       const targetId = editing ? editing.sid : (state.openId || val('f-alunno'));
       const s = state.students.find(x => x.id === targetId);
-      if (!s) { alert('Seleziona un alunno.'); return; }
+      if (!s) { uiAlert('Seleziona un alunno.'); return; }
       const anno = val('f-anno'), materia = val('f-materia');
       const voto = parseVotoArgo(val('f-voto'));
-      if (!anno || !materia || !Number.isFinite(voto)) { alert('Anno, materia e voto sono obbligatori.'); return; }
+      if (!anno || !materia || !Number.isFinite(voto)) { uiAlert('Anno, materia e voto sono obbligatori.'); return; }
       const attrs = { voto, tipo: val('f-tipo'), data: val('f-data'), desc: val('f-desc'), commento: val('f-commento') };
       if (editing) DB.editGrade(s, editing.anno, editing.materia, editing.gradeId, anno, materia, attrs);
       else DB.addGrade(s, anno, materia, attrs);
@@ -8032,7 +9281,7 @@ async function saveFormImpl() {
     } else if (formMode === 'grade-class') {
       const anno = val('gc-anno'), materia = val('gc-materia');
       const tipo = val('gc-tipo'), data = val('gc-data'), desc = val('gc-desc'), commento = val('gc-commento');
-      if (!anno || !materia) { alert('Anno e materia sono obbligatori.'); return; }
+      if (!anno || !materia) { uiAlert('Anno e materia sono obbligatori.'); return; }
       const inputs = [...document.querySelectorAll('.gc-voto')].filter(i => i.value.trim() !== '');
       const changed = [];
       inputs.forEach(inp => {
@@ -8043,15 +9292,19 @@ async function saveFormImpl() {
         DB.addGrade(stu, anno, materia, { voto, tipo, data, desc, commento });
         changed.push(stu);
       });
-      if (!changed.length) { alert('Inserisci almeno un voto valido.'); return; }
+      if (!changed.length) { uiAlert('Inserisci almeno un voto valido.'); return; }
       await DB.putMany(changed);
       closeForm();
       renderAll();
-      alert(`Aggiunti ${changed.length} voti.`);
+      uiAlert(`Aggiunti ${changed.length} voti.`);
     } else if (formMode === 'classe-meta') {
+      // Un codice colore scritto male non si salva in silenzio
+      const hexInp = document.getElementById('cm-colore-hex');
+      if (hexInp.getAttribute('aria-invalid') === 'true') { apriPannelloColore(); hexInp.focus(); return; }
       const istituto = val('cm-istituto');
       const indirizzo = val('cm-indirizzo');
       const materie = [...document.querySelectorAll('#mc-list input[type=checkbox]:checked')].map(i => i.value);
+      const colore = val('cm-colore');
       const { anno: metaAnno, classe: metaClasse } = formCtx; // catturati prima di closeForm(), che azzera formCtx
 
       // Alunni: confronta il roster nel DOM (dopo le eventuali aggiunte/
@@ -8075,12 +9328,12 @@ async function saveFormImpl() {
       });
       if (changed.length) await DB.putMany(changed);
 
-      await DB.setClasseMeta(metaAnno, metaClasse, { istituto, indirizzo, materie });
+      await DB.setClasseMeta(metaAnno, metaClasse, { istituto, indirizzo, materie, colore });
       closeForm();
       renderAll();
     } else {
       const nome = val('f-nome'), cognome = val('f-cognome');
-      if (!nome && !cognome) { alert('Inserisci almeno nome o cognome.'); return; }
+      if (!nome && !cognome) { uiAlert('Inserisci almeno nome o cognome.'); return; }
       const profilo = val('f-profilo') || 'ND';
       const profiloTipo = profilo === 'ND' ? [] : msDropdownSelected('f-ptipi');
       const peiProgrammazione = profilo === 'PEI' ? val('f-pei-prog') : '';
@@ -8114,7 +9367,7 @@ async function saveFormImpl() {
   } catch (err) {
     // Senza questo, un errore di salvataggio passa inosservato: il form si
     // richiude (o resta com'è) senza che l'utente capisca perché "non salva".
-    alert('Errore durante il salvataggio: ' + err.message);
+    uiAlert('Errore durante il salvataggio: ' + err.message);
   }
 }
 
@@ -8122,11 +9375,11 @@ document.getElementById('btn-add-student').addEventListener('click', () => openF
 document.getElementById('btn-edit-student').addEventListener('click', () => openForm('student-edit'));
 document.getElementById('btn-add-grade').addEventListener('click', () => openForm('grade'));
 document.getElementById('btn-add-grade-alunno').addEventListener('click', () => {
-  if (!state.students.length) { alert('Aggiungi prima un alunno.'); return; }
+  if (!state.students.length) { uiAlert('Aggiungi prima un alunno.'); return; }
   openForm('grade');
 });
 document.getElementById('btn-add-grade-classe').addEventListener('click', () => {
-  if (!state.students.length) { alert('Aggiungi prima un alunno.'); return; }
+  if (!state.students.length) { uiAlert('Aggiungi prima un alunno.'); return; }
   openForm('grade-class');
 });
 document.getElementById('form-save').addEventListener('click', saveForm);
@@ -8221,8 +9474,8 @@ document.getElementById('csv-file').addEventListener('change', async e => {
   try {
     const text = await file.text();
     const list = parseStudentsCSV(text).filter(r => r.nome || r.cognome);
-    if (!list.length) { alert('Nessun alunno trovato nel file.'); return; }
-    if (!confirm(`Importare ${list.length} alunni?`)) return;
+    if (!list.length) { uiAlert('Nessun alunno trovato nel file.'); return; }
+    if (!await uiConfirm(`Importare ${list.length} alunni?`)) return;
     const docs = list.map(r => {
       const s = DB.newStudent(r.nome, r.cognome);
       DB.enroll(s, r.anno, r.classe);
@@ -8234,9 +9487,9 @@ document.getElementById('csv-file').addEventListener('change', async e => {
     docs.forEach(s => { if (!state.students.includes(s)) state.students.push(s); });
     closeCsv();
     renderAll();
-    alert(`Importati ${docs.length} alunni.`);
+    uiAlert(`Importati ${docs.length} alunni.`);
   } catch (err) {
-    alert('File non valido: ' + err.message);
+    uiAlert('File non valido: ' + err.message);
   }
 });
 
@@ -8379,7 +9632,7 @@ document.getElementById('voti-csv-file').addEventListener('change', async e => {
     const rows = parseVotiCSV(text);
     openVotiPreview(rows, `CSV — ${file.name}`);
   } catch (err) {
-    alert('File non valido: ' + err.message);
+    uiAlert('File non valido: ' + err.message);
   }
 });
 
@@ -8518,10 +9771,10 @@ document.getElementById('voti-pdf-file').addEventListener('change', async e => {
   if (!file) return;
   try {
     const rows = await parseArgoPDF(file);
-    if (!rows.length) { alert('Nessun voto riconosciuto nel PDF. Verifica che sia l\'export "Elenco Valutazioni per Classe" di Argo.'); return; }
+    if (!rows.length) { uiAlert('Nessun voto riconosciuto nel PDF. Verifica che sia l\'export "Elenco Valutazioni per Classe" di Argo.'); return; }
     openVotiPreview(rows, `PDF — ${file.name}`);
   } catch (err) {
-    alert('Impossibile leggere il PDF: ' + err.message);
+    uiAlert('Impossibile leggere il PDF: ' + err.message);
   }
 });
 
@@ -8529,7 +9782,7 @@ document.getElementById('voti-pdf-file').addEventListener('change', async e => {
 function openVotiPreview(rows, fonte) {
   const valid = rows.filter(r => r.cognome && r.materia && r.anno && Number.isFinite(r.voto));
   const invalid = rows.length - valid.length;
-  if (!valid.length) { alert('Nessun voto valido trovato (controlla Cognome, Materia, Anno e Voto).'); return; }
+  if (!valid.length) { uiAlert('Nessun voto valido trovato (controlla Cognome, Materia, Anno e Voto).'); return; }
 
   const seen = new Map();
   valid.forEach(r => {
@@ -8562,7 +9815,7 @@ function openVotiPreview(rows, fonte) {
             <td>${escHtml(r.classe || '—')}</td>
             <td>${escHtml(r.materia)}</td>
             <td class="vt-mono">${escHtml(fmtData(r.data))}</td>
-            <td class="vt-mono vt-voto ${gradeClass(r.voto)}">${fmt(r.voto)}</td>
+            <td class=""><span class="voto ${gradeClass(r.voto)}">${fmt(r.voto)}</span></td>
             <td>${escHtml(r.tipo)}</td>
           </tr>`).join('')}
         </tbody>
@@ -8606,9 +9859,9 @@ document.getElementById('voti-preview-confirm').addEventListener('click', async 
 
     closeVotiPreview();
     renderAll();
-    alert(`Importati ${rows.length} voti su ${changed.length} alunni (${newlyCreated.length} nuovi).`);
+    uiAlert(`Importati ${rows.length} voti su ${changed.length} alunni (${newlyCreated.length} nuovi).`);
   } catch (err) {
-    alert('Errore durante l\'import: ' + err.message);
+    uiAlert('Errore durante l\'import: ' + err.message);
   } finally {
     btn.disabled = false;
   }
@@ -8659,16 +9912,27 @@ document.getElementById('import-file').addEventListener('change', async e => {
   const file = e.target.files[0];
   if (!file) return;
   const text = await file.text();
-  const replace = confirm('OK = sostituisci tutti i dati attuali con quelli del backup.\nAnnulla = unisci: aggiunge solo ciò che manca, senza cancellare né sovrascrivere nulla.');
+  // Prima era un await uiConfirm() dove "Annulla" voleva dire "unisci": non c'era modo
+  // di tirarsi indietro. Ora tre uscite esplicite, e Annulla annulla davvero.
+  const mode = await uiChoice({
+    title: 'Come vuoi importare il backup?',
+    message: `${file.name}\n\nUnisci aggiunge solo ciò che manca, senza cancellare né sovrascrivere nulla. Sostituisci cancella i dati attuali e mette al loro posto quelli del backup.`,
+    choices: [
+      { label: 'Sostituisci tutto', value: 'replace', danger: true },
+      { label: 'Unisci', value: 'merge', primary: true },
+    ],
+  });
+  if (!mode) { e.target.value = ''; return; }
+  const replace = mode === 'replace';
   try {
     const { nuovi, aggiornati } = await DB.importJSON(text, { replace });
     state.students = await DB.all();
     renderAll();
-    alert(replace
+    uiAlert(replace
       ? `Ripristinati ${nuovi} alunni.`
       : `Aggiunti ${nuovi} alunni nuovi, integrati ${aggiornati} alunni esistenti (voti/iscrizioni mancanti).`);
   } catch (err) {
-    alert('File non valido: ' + err.message);
+    uiAlert('File non valido: ' + err.message);
   }
   e.target.value = '';
 });
@@ -8684,9 +9948,9 @@ window.addEventListener('sm-conflict', async () => {
   try {
     state.students = await DB.reload();
     renderAll();
-    showUndoToast('Dati aggiornati da un altro dispositivo: ricaricati.', null, 8000);
+    uiAlert('', { title: 'Dati ricaricati', message: 'Li avevi modificati da un altro dispositivo: ora vedi la versione più recente.' });
   } catch (err) {
-    alert('Impossibile ricaricare i dati: ' + err.message);
+    uiAlert('Impossibile ricaricare i dati: ' + err.message);
   } finally { conflictReloading = false; }
 });
 
@@ -8704,11 +9968,7 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
 //    all'API), non solo "il token è presente": così l'icona non dice
 //    "connesso" mentre la sync fallisce in silenzio a ogni salvataggio.
 function updateGCalStatus(connected) {
-  const btn = document.getElementById('gcal-status');
-  btn.classList.toggle('connected', connected);
-  btn.title = connected
-    ? 'Google Calendar: connesso (colloqui/appuntamenti sincronizzati)'
-    : 'Google Calendar: non connesso — clicca per collegare';
+  document.querySelector('#gcal-status .sb-act-t').textContent = `Google Calendar: ${connected ? 'collegato' : 'non collegato'}`;
 }
 GCal.onStatusChange(updateGCalStatus);
 // Il corpo delle risposte di errore di Google è JSON ({error:{message,...}});
@@ -8740,12 +10000,12 @@ document.getElementById('gcal-status').addEventListener('click', async () => {
   const result = await GCal.requestAccessToken();
   if (!result.ok) {
     const msg = gcalErrorMessage(result);
-    if (msg) alert(msg);
+    if (msg) uiAlert(msg);
     return;
   }
   const check = await GCal.verify();
   if (check.ok) {
-    alert('Google Calendar collegato: colloqui e appuntamenti verranno sincronizzati automaticamente.');
+    uiAlert('Google Calendar collegato: colloqui e appuntamenti verranno sincronizzati automaticamente.');
   } else {
     // Il token resta valido su un rifiuto "forbidden" (es. API non ancora
     // abilitata lato Google Cloud): può iniziare a funzionare senza un
@@ -8753,7 +10013,7 @@ document.getElementById('gcal-status').addEventListener('click', async () => {
     if (check.reason !== 'forbidden') GCal.setToken('');
     updateGCalStatus(false);
     const msg = gcalErrorMessage(check);
-    if (msg) alert(msg);
+    if (msg) uiAlert(msg);
   }
 });
 
@@ -8767,5 +10027,5 @@ smAuthReady.then(user => {
   // frattempo scaduto/revocato: verifica in background e corregge l'icona se
   // non funziona davvero, invece di lasciarla "connesso" a torto.
   if (GCal.hasToken()) GCal.verify().then(check => { if (!check.ok && check.reason !== 'network') updateGCalStatus(false); });
-  load().catch(err => alert('Errore caricamento dati: ' + err.message));
+  load().catch(err => uiAlert('Errore caricamento dati: ' + err.message));
 });

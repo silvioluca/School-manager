@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Scuola Manager</title>
+<script>
+  // Solo il fondo del tema scelto, finché non si sa dove andare
+  try { document.documentElement.style.background = localStorage.getItem('sm-theme') === 'dark' ? '#000000' : '#ffffff'; } catch (e) {}
+</script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="firebase-init.js"></script>
@@ -14,5 +18,5 @@
   });
 </script>
 </head>
-<body style="background:#0f0f0f"></body>
+<body></body>
 </html>
